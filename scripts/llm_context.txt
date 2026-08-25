@@ -1,0 +1,1331 @@
+﻿<project_tree>
+esef-bench
+|-- db
+|   \-- schema.sql
+|-- reports
+|   \-- CORPUS_SCOPE.md
+|-- scripts
+|   |-- generate_context.ps1
+|   \-- generate_targeted_context.ps1
+|-- src
+|   |-- fetcher.py
+|   |-- pilot_coverage.py
+|   \-- __init__.py
+|-- tests
+|   |-- test_context_selection.py
+|   |-- test_fetcher.py
+|   \-- __init__.py
+|-- pyproject.toml
+|-- SCHEMA.md
+\-- uv.lock
+</project_tree>
+
+<file path="db/schema.sql">
+-- ESEF benchmark phase 1 index. SQLite only. Applied idempotently by src/fetcher.py.
+PRAGMA foreign_keys = ON;
+
+-- One row per issuer. One filing per issuer (PLAN.md 0.3: extra years buy no power).
+CREATE TABLE IF NOT EXISTS filing (
+    lei                 TEXT PRIMARY KEY,
+    name                TEXT,
+    country             TEXT NOT NULL,
+    fy_end              TEXT NOT NULL,   -- ISO date, from Filing.last_end_date
+    pkg_url             TEXT NOT NULL,   -- Filing.package_url
+    sha256              TEXT NOT NULL,   -- pin: locally recomputed SHA-256 of the package bytes
+    retrieved_at        TEXT NOT NULL,   -- ISO-8601 UTC
+    error_count         INTEGER,
+    inconsistency_count INTEGER,
+    lang                TEXT,            -- Filing.language (derived by the API library)
+    chosen_reason       TEXT NOT NULL,   -- why this language version / enclosure was kept
+    api_id              TEXT NOT NULL,
+    filing_index        TEXT NOT NULL,
+    api_sha256          TEXT,            -- Filing.package_sha256 as advertised by the API
+    package_path        TEXT NOT NULL,
+    json_path           TEXT NOT NULL,
+    xhtml_path          TEXT NOT NULL
+);
+
+-- One row per (issuer, field) classified STANDARD_TAG. Gold value only.
+CREATE TABLE IF NOT EXISTS fact_pilot (
+    lei          TEXT NOT NULL REFERENCES filing(lei),
+    field        TEXT NOT NULL,
+    concept      TEXT NOT NULL,   -- QName exactly as written in the xBRL-JSON report
+    value        TEXT NOT NULL,   -- lexical value, unparsed (xBRL-JSON numerics are JSON strings)
+    unit         TEXT,            -- unit QName as written, e.g. iso4217:EUR
+    decimals     INTEGER,         -- NULL means infinite precision (xBRL-JSON omits the key)
+    scale        INTEGER,         -- always NULL: scale is an Inline XBRL transform attribute and
+                                  -- does not exist in the OIM/xBRL-JSON fact model
+    period_start TEXT,            -- NULL for instant facts
+    period_end   TEXT NOT NULL,
+    dims_json    TEXT NOT NULL,   -- verbatim "dimensions" object of the fact
+    source       TEXT NOT NULL,   -- "<json filename>#<fact id>"
+    PRIMARY KEY (lei, field)
+);
+
+-- One row per (issuer, field) classified EXCLUDED. Published as the exclusion table.
+CREATE TABLE IF NOT EXISTS exclusion (
+    lei         TEXT NOT NULL REFERENCES filing(lei),
+    field       TEXT NOT NULL,
+    reason_code TEXT NOT NULL,
+    detail      TEXT,
+    PRIMARY KEY (lei, field, reason_code)
+);
+
+-- Classification of every one of the 20x6 cells. Needed because EXTENSION_TAG and ABSENT are
+-- not separable without anchor resolution (out of scope, PLAN.md 6); see SCHEMA.md.
+CREATE TABLE IF NOT EXISTS cell (
+    lei                  TEXT NOT NULL REFERENCES filing(lei),
+    field                TEXT NOT NULL,
+    classification       TEXT NOT NULL,   -- STANDARD_TAG | NOT_STANDARD_TAG | EXCLUDED
+    reason_code          TEXT,            -- populated iff classification = EXCLUDED
+    extension_candidates INTEGER NOT NULL DEFAULT 0,
+    detail               TEXT,
+    PRIMARY KEY (lei, field)
+);
+
+CREATE INDEX IF NOT EXISTS ix_cell_classification ON cell(classification);
+CREATE INDEX IF NOT EXISTS ix_exclusion_reason ON exclusion(reason_code);
+</file>
+<file path="reports/CORPUS_SCOPE.md">
+# CORPUS_SCOPE
+
+Status: **UNKNOWN — not yet measured.** This file is overwritten by
+`uv run python src/fetcher.py scope`, which streams every filing page from
+filings.xbrl.org with `flags=GET_ENTITY` and counts distinct `Entity.identifier` values.
+
+| Scope | Distinct LEIs |
+| --- | --- |
+| FI | UNKNOWN |
+| Nordic (FI+SE+NO+DK+IS) | UNKNOWN |
+| EU-27 | UNKNOWN |
+
+Cheapest command that resolves all three (single pass, one HTTP request per 200 filings):
+
+    uv run python src\fetcher.py scope
+
+Counting note: the repository contains ESEF, UKSEF (GB) and Ukrainian filings. EU-27 is the
+union over the hardcoded member-state list in `fetcher.EU_COUNTRIES`; GB and UA are outside it.
+The count is over all financial years present in the repository and precedes financial-sector
+exclusion, so it is an upper bound on usable clusters G.
+</file>
+<file path="scripts/generate_targeted_context.ps1">
+<#
+.SYNOPSIS
+    Gathers a compact project tree and full configuration/code files for esef-bench,
+    saving the output to a text file and copying it to the clipboard.
+
+.DESCRIPTION
+    Targeted context gathered for esef-bench:
+      - Token-efficient project directory tree
+      - Core Python source files
+      - Test files
+      - Database schema
+      - Documentation and configuration
+#>
+
+[CmdletBinding()]
+param(
+    [string]$OutputPath = ""
+)
+
+$repoRoot = if (Test-Path "$PSScriptRoot/../src") {
+    (Resolve-Path "$PSScriptRoot/..").Path
+} else {
+    $PWD.Path
+}
+
+if (-not $OutputPath) {
+    $OutputPath = Join-Path $repoRoot "scripts/llm_context.txt"
+}
+
+$sb = [System.Text.StringBuilder]::new()
+
+function Append-Block {
+    param (
+        [string]$Tag,
+        [string]$Attributes = "",
+        [string]$Content
+    )
+    $attrStr = if ($Attributes) { " $Attributes" } else { "" }
+    [void]$sb.AppendLine("<$Tag$attrStr>")
+    [void]$sb.AppendLine($Content.Trim())
+    [void]$sb.AppendLine("</$Tag>")
+    [void]$sb.AppendLine()
+}
+
+# ----------------------------------------------------------------------
+# 1. Token-Efficient Project Structure
+# ----------------------------------------------------------------------
+function Get-CompactProjectTree {
+    param ([string]$Root)
+
+    $ignoreDirs = @(
+        '.git', '.pytest_cache', '.ruff_cache', '__pycache__',
+        '.venv', 'venv', '.terraform', '.vscode', '.mypy_cache'
+    )
+    $ignoreFiles = @(
+        '*.pyc', '*.tfstate*', 'CACHEDIR.TAG',
+        '.DS_Store', 'llm_context.txt'
+    )
+
+    $items = Get-ChildItem -Path $Root -Recurse -Force | Where-Object {
+        $rel = $_.FullName.Substring($Root.Length).TrimStart('\', '/')
+        $parts = $rel -split '[\\/]'
+        
+        foreach ($d in $ignoreDirs) {
+            if ($parts -contains $d) { return $false }
+        }
+        foreach ($pattern in $ignoreFiles) {
+            if ($_.Name -like $pattern) { return $false }
+        }
+        return $true
+    } | Sort-Object FullName
+
+    $treeLines = [System.Collections.Generic.List[string]]::new()
+    $rootName = Split-Path $Root -Leaf
+    $treeLines.Add("$rootName/")
+
+    foreach ($item in $items) {
+        $relPath = $item.FullName.Substring($Root.Length).TrimStart('\', '/').Replace('\', '/')
+        $depth = ($relPath -split '/').Count
+        $indent = "  " * $depth
+        $name = $item.Name + $(if ($item.PSIsContainer) { "/" } else { "" })
+        $treeLines.Add("$indent$name")
+    }
+
+    return ($treeLines -join "`n")
+}
+
+Write-Host "Gathering project structure..." -ForegroundColor Cyan
+$compactTree = Get-CompactProjectTree -Root $repoRoot
+Append-Block -Tag "project_structure" -Content $compactTree
+
+# ----------------------------------------------------------------------
+# 2. Full Context Files for esef-bench
+# ----------------------------------------------------------------------
+$fullFiles = @(
+    "src/fetcher.py",
+    "src/pilot_coverage.py",
+    "tests/test_fetcher.py",
+    "tests/test_context_selection.py",
+    "db/schema.sql",
+    "SCHEMA.md",
+    "reports/CORPUS_SCOPE.md",
+    "pyproject.toml"
+)
+
+foreach ($relPath in $fullFiles) {
+    $fullPath = Join-Path $repoRoot $relPath
+    if (Test-Path $fullPath) {
+        Write-Host "Adding file: $relPath" -ForegroundColor Gray
+        $content = Get-Content -Path $fullPath -Raw -Encoding UTF8
+        Append-Block -Tag "file" -Attributes "path=""$relPath""" -Content $content
+    } else {
+        Write-Warning "File missing: $relPath"
+    }
+}
+
+# ----------------------------------------------------------------------
+# 3. Save to File & Copy to Clipboard
+# ----------------------------------------------------------------------
+$finalText = $sb.ToString().TrimEnd()
+
+$targetDir = Split-Path $OutputPath -Parent
+if (-not (Test-Path $targetDir)) {
+    New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+}
+
+Set-Content -Path $OutputPath -Value $finalText -Encoding UTF8
+Write-Host "Context written to: $OutputPath" -ForegroundColor Green
+
+try {
+    Set-Clipboard -Value $finalText
+    Write-Host "Context copied to clipboard ($($finalText.Length) characters)." -ForegroundColor Green
+} catch {
+    Write-Warning "Could not access clipboard directly in this environment. Context is safely saved to $OutputPath."
+}
+</file>
+<file path="src/fetcher.py">
+"""Corpus scope counting and content-hash-pinned retrieval of ESEF filings."""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+import sys
+from collections.abc import Iterable, Sequence
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any  # xbrl_filings_api ships no py.typed marker; its objects are Any to mypy
+
+import xbrl_filings_api as xf
+
+DB_PATH = Path("data/corpus.sqlite")
+SCHEMA_PATH = Path("db/schema.sql")
+PACKAGE_DIR = Path("data/packages")
+CORPUS_SCOPE_PATH = Path("reports/CORPUS_SCOPE.md")
+
+PILOT_COUNTRY = "FI"
+PILOT_SIZE = 20
+LANGUAGE_PREFERENCE = ("en", "fi")
+
+NORDIC_COUNTRIES = ("FI", "SE", "NO", "DK", "IS")
+EU_COUNTRIES = (
+    "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR",
+    "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI",
+    "SK",
+)
+
+# PLAN.md 6: banks and insurers are excluded wholesale. The API exposes no sector attribute,
+# so this list is the only mechanism. Populate it before running the pilot.
+FINANCIAL_SECTOR_LEIS: frozenset[str] = frozenset()
+
+
+class ContentHashMismatchError(RuntimeError):
+    """Downloaded bytes do not match the hash already pinned in the index."""
+
+
+class EmptySectorBlocklistError(RuntimeError):
+    """Financial-sector exclusion list is empty, so the pilot frame is unvalidated."""
+
+
+def open_db(path: Path = DB_PATH, schema: Path = SCHEMA_PATH) -> sqlite3.Connection:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(schema.read_text(encoding="utf-8"))
+    return conn
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def count_universe() -> dict[str, int]:
+    """Count distinct LEIs for FI, the Nordic set and the EU set in one streaming pass."""
+    by_country: dict[str, set[str]] = {}
+    for page in xf.filing_page_iter(flags=xf.GET_ENTITY):
+        for filing in page.filing_list:
+            entity: Any = filing.entity
+            if entity is None or entity.identifier is None or filing.country is None:
+                continue
+            by_country.setdefault(filing.country, set()).add(entity.identifier)
+
+    def union(countries: Sequence[str]) -> int:
+        return len({lei for c in countries for lei in by_country.get(c, set())})
+
+    counts = {
+        "FI": union(("FI",)),
+        "NORDIC": union(NORDIC_COUNTRIES),
+        "EU": union(EU_COUNTRIES),
+    }
+    counts.update({f"country:{c}": len(v) for c, v in sorted(by_country.items())})
+    return counts
+
+
+def write_corpus_scope(counts: dict[str, int], path: Path = CORPUS_SCOPE_PATH) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [
+        "# CORPUS_SCOPE",
+        "",
+        f"Retrieved: {datetime.now(timezone.utc).isoformat(timespec='seconds')}",
+        "Source: filings.xbrl.org JSON:API via xbrl-filings-api 1.0, flags=GET_ENTITY.",
+        "Unit: distinct `Entity.identifier` (LEI) values, all financial years present in the",
+        "repository, before financial-sector exclusion.",
+        "",
+        "| Scope | Distinct LEIs |",
+        "| --- | --- |",
+        f"| FI | {counts['FI']} |",
+        f"| Nordic ({'+'.join(NORDIC_COUNTRIES)}) | {counts['NORDIC']} |",
+        f"| EU-27 | {counts['EU']} |",
+        "",
+        "## Per-country breakdown",
+        "",
+        "| Country | Distinct LEIs |",
+        "| --- | --- |",
+    ]
+    lines += [
+        f"| {k.split(':', 1)[1]} | {v} |"
+        for k, v in counts.items()
+        if k.startswith("country:")
+    ]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def latest_filing_per_entity(filings: Iterable[Any]) -> dict[str, Any]:
+    """Keep the filing with the greatest last_end_date per LEI."""
+    best: dict[str, Any] = {}
+    for filing in filings:
+        entity: Any = filing.entity
+        if entity is None or entity.identifier is None or filing.last_end_date is None:
+            continue
+        lei: str = entity.identifier
+        incumbent = best.get(lei)
+        if incumbent is None or filing.last_end_date > incumbent.last_end_date:
+            best[lei] = filing
+    return best
+
+
+def describe_choice(filing: Any, popped_langs: Sequence[str | None]) -> str:
+    """Record why this enclosure was retained. Never an arbitrary choice (PLAN.md 3.3)."""
+    lang = filing.language
+    alternatives = ",".join(sorted(str(x) for x in popped_langs)) or "none"
+    return (
+        f"language={lang!s}; preference={'>'.join(LANGUAGE_PREFERENCE)}; "
+        f"dropped_language_versions={alternatives}; "
+        f"period={filing.last_end_date!s}; filing_index={filing.filing_index}"
+    )
+
+
+def select_filing(lei: str) -> tuple[Any, str]:
+    """Query one issuer, strip redundant language versions, return (filing, chosen_reason)."""
+    filings: Any = xf.get_filings(
+        filters={"entity.identifier": lei},
+        flags=xf.GET_ENTITY,
+    )
+    if len(filings) == 0:
+        msg = f"no filings for LEI {lei}"
+        raise ValueError(msg)
+    popped: Any = filings.pop_duplicates(languages=list(LANGUAGE_PREFERENCE))
+    popped_langs = [f.language for f in popped]
+    best = latest_filing_per_entity(filings)
+    if lei not in best:
+        msg = f"no filing with an entity and a period end for LEI {lei}"
+        raise ValueError(msg)
+    filing = best[lei]
+    return filing, describe_choice(filing, popped_langs)
+
+
+def assert_pinned_hash(conn: sqlite3.Connection, lei: str, actual_sha256: str) -> None:
+    """Raise if the issuer is already indexed under a different content hash."""
+    row = conn.execute("SELECT sha256 FROM filing WHERE lei = ?", (lei,)).fetchone()
+    if row is None:
+        return
+    pinned: str = row["sha256"]
+    if pinned != actual_sha256:
+        msg = f"{lei}: pinned sha256 {pinned} != downloaded {actual_sha256}"
+        raise ContentHashMismatchError(msg)
+
+
+def upsert_filing(
+    conn: sqlite3.Connection,
+    filing: Any,
+    lei: str,
+    sha256: str,
+    chosen_reason: str,
+    paths: dict[str, str],
+) -> None:
+    entity: Any = filing.entity
+    conn.execute(
+        "INSERT OR REPLACE INTO filing (lei, name, country, fy_end, pkg_url, sha256, "
+        "retrieved_at, error_count, inconsistency_count, lang, chosen_reason, api_id, "
+        "filing_index, api_sha256, package_path, json_path, xhtml_path) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            lei,
+            None if entity is None else entity.name,
+            filing.country,
+            str(filing.last_end_date),
+            filing.package_url,
+            sha256,
+            datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            filing.error_count,
+            filing.inconsistency_count,
+            filing.language,
+            chosen_reason,
+            filing.api_id,
+            filing.filing_index,
+            filing.package_sha256,
+            paths["package"],
+            paths["json"],
+            paths["xhtml"],
+        ),
+    )
+    conn.commit()
+
+
+def fetch_package(conn: sqlite3.Connection, lei: str, to_dir: Path = PACKAGE_DIR) -> None:
+    """Download ZIP + XHTML + xBRL-JSON for one issuer, pin by content hash, index the row.
+
+    Idempotent: re-running re-downloads and re-verifies; a changed package raises rather than
+    overwriting the pin.
+    """
+    filing, chosen_reason = select_filing(lei)
+    target = to_dir / lei
+    target.mkdir(parents=True, exist_ok=True)
+    filing.download(
+        files=["package", "json", "xhtml"],
+        to_dir=target,
+        check_corruption=True,
+        max_concurrent=3,
+    )
+    package_path = Path(filing.package_download_path)
+    actual = sha256_file(package_path)
+    assert_pinned_hash(conn, lei, actual)
+    upsert_filing(
+        conn,
+        filing,
+        lei,
+        actual,
+        chosen_reason,
+        {
+            "package": str(package_path),
+            "json": str(filing.json_download_path),
+            "xhtml": str(filing.xhtml_download_path),
+        },
+    )
+
+
+def pilot_leis(country: str = PILOT_COUNTRY, size: int = PILOT_SIZE) -> list[str]:
+    """Deterministic pilot frame: FI issuers, financial sector removed, LEI-ascending, first n."""
+    if not FINANCIAL_SECTOR_LEIS:
+        msg = "FINANCIAL_SECTOR_LEIS is empty; populate it before drawing the pilot frame"
+        raise EmptySectorBlocklistError(msg)
+    filings: Any = xf.get_filings(filters={"country": country}, flags=xf.GET_ENTITY)
+    leis = {
+        f.entity.identifier
+        for f in filings
+        if f.entity is not None and f.entity.identifier is not None
+    }
+    return sorted(leis - FINANCIAL_SECTOR_LEIS)[:size]
+
+
+def main(argv: Sequence[str]) -> int:
+    if len(argv) < 2 or argv[1] not in {"scope", "pilot"}:
+        sys.stderr.write("usage: fetcher.py scope|pilot\n")
+        return 2
+    if argv[1] == "scope":
+        write_corpus_scope(count_universe())
+        return 0
+    conn = open_db()
+    try:
+        for lei in pilot_leis():
+            fetch_package(conn, lei)
+            sys.stdout.write(f"fetched {lei}\n")
+    finally:
+        conn.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
+</file>
+<file path="src/pilot_coverage.py">
+"""Classify each (issuer, field) cell from xBRL-JSON and evaluate gate G1."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import sys
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any, Literal  # Any: xBRL-JSON is arbitrary JSON, typed only at parse boundary
+
+DB_PATH = Path("data/corpus.sqlite")
+G1_PATH = Path("reports/G1.md")
+G1_THRESHOLD = 0.90
+
+IFRS_FULL_NS_HEAD = ("https://xbrl.ifrs.org/taxonomy/", "http://xbrl.ifrs.org/taxonomy/")
+IFRS_FULL_NS_TAIL = "/ifrs-full"
+ESMA_NS_HEADS = ("https://www.esma.europa.eu/", "http://www.esma.europa.eu/")
+XBRL_ORG_NS_HEADS = ("http://www.xbrl.org/", "https://xbrl.org/", "http://xbrl.org/")
+ISO4217_NS = "http://www.xbrl.org/2003/iso4217"
+LEI_SCHEME_NS = "http://standards.iso.org/iso/17442"
+
+BUILT_IN_DIMENSIONS = frozenset({"concept", "entity", "period", "unit", "language", "noteId"})
+MIN_FY_DAYS = 355
+MAX_FY_DAYS = 375
+
+REVENUE_SUBSTITUTE_LOCAL_NAME = "RevenueFromContractsWithCustomers"
+
+PeriodType = Literal["duration", "instant"]
+Classification = Literal["STANDARD_TAG", "NOT_STANDARD_TAG", "EXCLUDED"]
+
+
+@dataclass(frozen=True)
+class FieldSpec:
+    field: str
+    local_name: str
+    period_type: PeriodType
+    balance: Literal["debit", "credit"]
+
+
+# Concept strings verified against Commission Delegated Regulation (EU) 2019/815 as amended,
+# consolidated text 2025-01-01, Annex VI. See SCHEMA.md.
+FIELDS: tuple[FieldSpec, ...] = (
+    FieldSpec("revenue", "Revenue", "duration", "credit"),
+    FieldSpec("profit_loss", "ProfitLoss", "duration", "credit"),
+    FieldSpec("assets", "Assets", "instant", "debit"),
+    FieldSpec("equity", "Equity", "instant", "credit"),
+    FieldSpec("liabilities", "Liabilities", "instant", "credit"),
+    FieldSpec("cash_and_cash_equivalents", "CashAndCashEquivalents", "instant", "debit"),
+)
+
+REASON_CODES = (
+    "EXCL_PERIOD_MISSING",
+    "EXCL_PERIOD_WINDOW",
+    "EXCL_ENTITY_MISMATCH",
+    "EXCL_DIMENSIONED",
+    "EXCL_UNIT_NOT_MONETARY",
+    "EXCL_UNIT_MISMATCH",
+    "EXCL_DUPLICATE_DISAGREEMENT",
+    "EXCL_REVENUE_SUBSTITUTE_ONLY",
+    "EXCL_NIL_VALUE",
+)
+
+
+@dataclass(frozen=True)
+class Fact:
+    fact_id: str
+    concept_qname: str
+    concept_ns: str | None
+    local_name: str
+    entity_id: str | None
+    period_start: datetime | None
+    period_end: datetime | None
+    unit_qname: str | None
+    unit_ns: str | None
+    value: str | None
+    decimals: int | None
+    dims: Mapping[str, str]
+    taxonomy_dims: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Cell:
+    lei: str
+    field: str
+    classification: Classification
+    reason_code: str | None
+    detail: str | None
+    fact: Fact | None
+    extension_candidates: int
+
+
+def split_qname(qname: str, namespaces: Mapping[str, str]) -> tuple[str | None, str]:
+    prefix, sep, local = qname.partition(":")
+    if not sep:
+        return None, qname
+    return namespaces.get(prefix), local
+
+
+def parse_datetime(text: str) -> datetime:
+    """xBRL-JSON requires an explicit time component; 24:00:00 is normalised to the next day."""
+    if text.endswith("T24:00:00"):
+        return datetime.fromisoformat(text[:-9]) + timedelta(days=1)
+    return datetime.fromisoformat(text)
+
+
+def parse_period(value: str | None) -> tuple[datetime | None, datetime | None]:
+    if value is None:
+        return None, None
+    start, sep, end = value.partition("/")
+    if not sep:
+        return None, parse_datetime(start)
+    return parse_datetime(start), parse_datetime(end)
+
+
+def is_ifrs_full(ns: str | None) -> bool:
+    return ns is not None and ns.startswith(IFRS_FULL_NS_HEAD) and ns.endswith(IFRS_FULL_NS_TAIL)
+
+
+def is_core_namespace(ns: str | None) -> bool:
+    if ns is None:
+        return False
+    return (
+        ns.startswith(IFRS_FULL_NS_HEAD)
+        or ns.startswith(ESMA_NS_HEADS)
+        or ns.startswith(XBRL_ORG_NS_HEADS)
+        or ns == LEI_SCHEME_NS
+    )
+
+
+def parse_facts(report: Mapping[str, Any]) -> list[Fact]:
+    doc_info: Mapping[str, Any] = report.get("documentInfo", {})
+    namespaces: Mapping[str, str] = doc_info.get("namespaces", {})
+    facts: list[Fact] = []
+    raw_facts: Mapping[str, Any] = report.get("facts", {})
+    for fact_id, raw in raw_facts.items():
+        dims: Mapping[str, Any] = raw.get("dimensions", {})
+        concept_qname = str(dims.get("concept", ""))
+        concept_ns, local_name = split_qname(concept_qname, namespaces)
+        entity_raw = dims.get("entity")
+        entity_id = None if entity_raw is None else split_qname(str(entity_raw), namespaces)[1]
+        unit_raw = dims.get("unit")
+        unit_ns = None if unit_raw is None else split_qname(str(unit_raw), namespaces)[0]
+        period_raw = dims.get("period")
+        start, end = parse_period(None if period_raw is None else str(period_raw))
+        decimals_raw = raw.get("decimals")
+        value_raw = raw.get("value")
+        facts.append(
+            Fact(
+                fact_id=fact_id,
+                concept_qname=concept_qname,
+                concept_ns=concept_ns,
+                local_name=local_name,
+                entity_id=entity_id,
+                period_start=start,
+                period_end=end,
+                unit_qname=None if unit_raw is None else str(unit_raw),
+                unit_ns=unit_ns,
+                value=None if value_raw is None else str(value_raw),
+                decimals=None if decimals_raw is None else int(decimals_raw),
+                dims={k: str(v) for k, v in dims.items()},
+                taxonomy_dims=tuple(sorted(k for k in dims if k not in BUILT_IN_DIMENSIONS)),
+            )
+        )
+    return facts
+
+
+def is_accepted_duration(days: int) -> bool:
+    return MIN_FY_DAYS <= days <= MAX_FY_DAYS
+
+
+def period_matches_end(fact: Fact, spec: FieldSpec, fy_end: date) -> bool:
+    expected = datetime.combine(fy_end + timedelta(days=1), datetime.min.time())
+    if fact.period_end != expected:
+        return False
+    if spec.period_type == "instant":
+        return fact.period_start is None
+    return fact.period_start is not None
+
+
+def values_consistent(
+    value_a: str, decimals_a: int | None, value_b: str, decimals_b: int | None
+) -> bool:
+    """Duplicate consistency: round both to the coarser @decimals and compare."""
+    number_a = float(value_a)
+    number_b = float(value_b)
+    if decimals_a is None and decimals_b is None:
+        return number_a == number_b
+    coarser = min(d for d in (decimals_a, decimals_b) if d is not None)
+    return round(number_a, coarser) == round(number_b, coarser)
+
+
+def most_precise(facts: Sequence[Fact]) -> Fact:
+    return max(facts, key=lambda f: (f.decimals is None, f.decimals if f.decimals is not None else 0))
+
+
+def duration_in_window(fact: Fact) -> bool:
+    """True for instant facts; for durations, true iff the span is within [355, 375] days."""
+    if fact.period_start is None or fact.period_end is None:
+        return True
+    return is_accepted_duration((fact.period_end - fact.period_start).days)
+
+
+def count_extension_candidates(facts: Sequence[Fact], spec: FieldSpec, fy_end: date) -> int:
+    """Dimensionless monetary facts in an issuer namespace with the current-period context.
+
+    Diagnostic only. It does not identify which field an extension represents; doing so would
+    require anchor resolution, which is out of scope (PLAN.md 6).
+    """
+    hits = [
+        f
+        for f in facts
+        if not is_core_namespace(f.concept_ns)
+        and not f.taxonomy_dims
+        and f.unit_ns == ISO4217_NS
+        and period_matches_end(f, spec, fy_end)
+        and duration_in_window(f)
+    ]
+    return len(hits)
+
+
+def classify_field(lei: str, spec: FieldSpec, facts: Sequence[Fact], fy_end: date) -> Cell:
+    extensions = count_extension_candidates(facts, spec, fy_end)
+
+    def excluded(code: str, detail: str) -> Cell:
+        return Cell(lei, spec.field, "EXCLUDED", code, detail, None, extensions)
+
+    core = [f for f in facts if is_ifrs_full(f.concept_ns) and f.local_name == spec.local_name]
+    if not core:
+        if spec.local_name == "Revenue" and any(
+            is_ifrs_full(f.concept_ns) and f.local_name == REVENUE_SUBSTITUTE_LOCAL_NAME
+            for f in facts
+        ):
+            return excluded(
+                "EXCL_REVENUE_SUBSTITUTE_ONLY",
+                f"only ifrs-full:{REVENUE_SUBSTITUTE_LOCAL_NAME} present; no substitution",
+            )
+        return Cell(lei, spec.field, "NOT_STANDARD_TAG", None, None, None, extensions)
+
+    current = [f for f in core if period_matches_end(f, spec, fy_end)]
+    if not current:
+        return excluded(
+            "EXCL_PERIOD_MISSING",
+            f"concept present but no {spec.period_type} fact ending {fy_end.isoformat()}",
+        )
+
+    if spec.period_type == "duration":
+        windowed = [
+            f
+            for f in current
+            if f.period_start is not None
+            and f.period_end is not None
+            and is_accepted_duration((f.period_end - f.period_start).days)
+        ]
+        if not windowed:
+            spans = sorted(
+                (f.period_end - f.period_start).days
+                for f in current
+                if f.period_start is not None and f.period_end is not None
+            )
+            return excluded("EXCL_PERIOD_WINDOW", f"duration days {spans} outside [355, 375]")
+        current = windowed
+
+    entity_matched = [f for f in current if f.entity_id == lei]
+    if not entity_matched:
+        found = sorted({str(f.entity_id) for f in current})
+        return excluded("EXCL_ENTITY_MISMATCH", f"entity aspect {found} != {lei}")
+
+    undimensioned = [f for f in entity_matched if not f.taxonomy_dims]
+    if not undimensioned:
+        dims = sorted({d for f in entity_matched for d in f.taxonomy_dims})
+        return excluded("EXCL_DIMENSIONED", f"only dimensioned facts: {dims}")
+
+    monetary = [f for f in undimensioned if f.unit_ns == ISO4217_NS]
+    if not monetary:
+        units = sorted({str(f.unit_qname) for f in undimensioned})
+        return excluded("EXCL_UNIT_NOT_MONETARY", f"units {units}")
+    if len({f.unit_qname for f in monetary}) > 1:
+        units = sorted({str(f.unit_qname) for f in monetary})
+        return excluded("EXCL_UNIT_MISMATCH", f"conflicting units {units}")
+
+    valued = [f for f in monetary if f.value is not None]
+    if not valued:
+        return excluded("EXCL_NIL_VALUE", "current-period fact reported as nil")
+
+    winner = most_precise(valued)
+    for other in valued:
+        if other is winner:
+            continue
+        if not values_consistent(
+            str(winner.value), winner.decimals, str(other.value), other.decimals
+        ):
+            return excluded(
+                "EXCL_DUPLICATE_DISAGREEMENT",
+                f"{winner.fact_id}={winner.value}@{winner.decimals} vs "
+                f"{other.fact_id}={other.value}@{other.decimals}",
+            )
+    return Cell(lei, spec.field, "STANDARD_TAG", None, None, winner, extensions)
+
+
+def classify_filing(lei: str, report: Mapping[str, Any], fy_end: date) -> list[Cell]:
+    facts = parse_facts(report)
+    return [classify_field(lei, spec, facts, fy_end) for spec in FIELDS]
+
+
+def write_cells(conn: sqlite3.Connection, cells: Sequence[Cell], source_name: str) -> None:
+    for cell in cells:
+        conn.execute(
+            "INSERT OR REPLACE INTO cell (lei, field, classification, reason_code, "
+            "extension_candidates, detail) VALUES (?,?,?,?,?,?)",
+            (
+                cell.lei,
+                cell.field,
+                cell.classification,
+                cell.reason_code,
+                cell.extension_candidates,
+                cell.detail,
+            ),
+        )
+        if cell.classification == "EXCLUDED":
+            conn.execute(
+                "INSERT OR REPLACE INTO exclusion (lei, field, reason_code, detail) "
+                "VALUES (?,?,?,?)",
+                (cell.lei, cell.field, cell.reason_code, cell.detail),
+            )
+        if cell.classification == "STANDARD_TAG" and cell.fact is not None:
+            fact = cell.fact
+            conn.execute(
+                "INSERT OR REPLACE INTO fact_pilot (lei, field, concept, value, unit, decimals, "
+                "scale, period_start, period_end, dims_json, source) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    cell.lei,
+                    cell.field,
+                    fact.concept_qname,
+                    fact.value,
+                    fact.unit_qname,
+                    fact.decimals,
+                    None,
+                    None if fact.period_start is None else fact.period_start.isoformat(),
+                    "" if fact.period_end is None else fact.period_end.isoformat(),
+                    json.dumps(dict(fact.dims), sort_keys=True),
+                    f"{source_name}#{fact.fact_id}",
+                ),
+            )
+    conn.commit()
+
+
+def run_pilot(conn: sqlite3.Connection) -> list[Cell]:
+    rows = conn.execute("SELECT lei, fy_end, json_path FROM filing ORDER BY lei").fetchall()
+    cells: list[Cell] = []
+    for row in rows:
+        json_path = Path(row["json_path"])
+        report: Mapping[str, Any] = json.loads(json_path.read_text(encoding="utf-8"))
+        filing_cells = classify_filing(row["lei"], report, date.fromisoformat(row["fy_end"]))
+        write_cells(conn, filing_cells, json_path.name)
+        cells.extend(filing_cells)
+    return cells
+
+
+def g1_report(cells: Sequence[Cell], issuer_count: int, schema_commit: str) -> str:
+    denominator = issuer_count * len(FIELDS)
+    standard = sum(1 for c in cells if c.classification == "STANDARD_TAG")
+    coverage = standard / denominator if denominator else 0.0
+    void = issuer_count < 20
+    verdict = "VOID" if void else ("PASS" if coverage >= G1_THRESHOLD else "FAIL")
+    lines = [
+        "# G1 — standard-tag coverage",
+        "",
+        f"SCHEMA.md commit: {schema_commit}",
+        f"Evaluated: {datetime.now().astimezone().isoformat(timespec='seconds')}",
+        "",
+        f"Issuers fetched: {issuer_count} | cells: {denominator} | "
+        f"STANDARD_TAG: {standard}",
+        f"**Pooled standard-tag coverage: {coverage:.1%}** (threshold {G1_THRESHOLD:.0%}) — "
+        f"**{verdict}**",
+    ]
+    if void:
+        lines.append("")
+        lines.append("VOID, not failed: fewer than 20 issuers were successfully fetched.")
+    not_standard = sum(1 for c in cells if c.classification == "NOT_STANDARD_TAG")
+    excluded = sum(1 for c in cells if c.classification == "EXCLUDED")
+    lines += [
+        "",
+        "## Headline rates",
+        "",
+        "| Class | Cells | Rate |",
+        "| --- | --- | --- |",
+        f"| STANDARD_TAG | {standard} | {standard / denominator:.1%} |",
+        f"| NOT_STANDARD_TAG (ABSENT or EXTENSION_TAG, not separable) | {not_standard} | "
+        f"{not_standard / denominator:.1%} |",
+        f"| EXCLUDED (all reason codes) | {excluded} | {excluded / denominator:.1%} |",
+        "",
+        "## Per field",
+        "",
+        "| Field | STANDARD_TAG | NOT_STANDARD_TAG | EXCLUDED | Coverage |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for spec in FIELDS:
+        subset = [c for c in cells if c.field == spec.field]
+        s = sum(1 for c in subset if c.classification == "STANDARD_TAG")
+        n = sum(1 for c in subset if c.classification == "NOT_STANDARD_TAG")
+        e = sum(1 for c in subset if c.classification == "EXCLUDED")
+        rate = s / issuer_count if issuer_count else 0.0
+        lines.append(f"| {spec.field} | {s} | {n} | {e} | {rate:.1%} |")
+    lines += ["", "## Exclusion table", "", "| Reason code | Cells |", "| --- | --- |"]
+    for code in REASON_CODES:
+        lines.append(f"| {code} | {sum(1 for c in cells if c.reason_code == code)} |")
+    extension_cells = sum(
+        1 for c in cells if c.classification == "NOT_STANDARD_TAG" and c.extension_candidates > 0
+    )
+    lines += [
+        "",
+        "## Diagnostic (non-gating)",
+        "",
+        f"NOT_STANDARD_TAG cells whose report contains at least one dimensionless monetary "
+        f"issuer-namespace fact in the current-period context: {extension_cells}. This bounds "
+        "EXTENSION_TAG from above; it does not identify it.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv: Sequence[str]) -> int:
+    schema_commit = argv[1] if len(argv) > 1 else "UNKNOWN"
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    try:
+        cells = run_pilot(conn)
+        issuer_count = int(conn.execute("SELECT COUNT(*) AS n FROM filing").fetchone()["n"])
+    finally:
+        conn.close()
+    G1_PATH.parent.mkdir(parents=True, exist_ok=True)
+    G1_PATH.write_text(g1_report(cells, issuer_count, schema_commit), encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
+</file>
+<file path="src/__init__.py">
+[error reading file]
+</file>
+<file path="tests/test_context_selection.py">
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from src.pilot_coverage import (
+    FIELDS,
+    classify_field,
+    is_accepted_duration,
+    parse_facts,
+    write_cells,
+)
+
+LEI = "743700RSFZUIQYABYT14"
+FY_END = date(2023, 12, 31)
+NS = {
+    "ifrs-full": "https://xbrl.ifrs.org/taxonomy/2023-03-23/ifrs-full",
+    "lei": "http://standards.iso.org/iso/17442",
+    "iso4217": "http://www.xbrl.org/2003/iso4217",
+    "eg": "http://example.com/issuer-extension",
+}
+DURATION_2023 = "2023-01-01T00:00:00/2024-01-01T00:00:00"
+INSTANT_2023 = "2024-01-01T00:00:00"
+
+SPEC = {spec.field: spec for spec in FIELDS}
+
+
+def report(facts: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "documentInfo": {"documentType": "https://xbrl.org/2021/xbrl-json", "namespaces": NS},
+        "facts": facts,
+    }
+
+
+def fact(
+    concept: str,
+    period: str,
+    value: str,
+    *,
+    decimals: int | None = -3,
+    unit: str | None = "iso4217:EUR",
+    extra_dims: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    dims: dict[str, str] = {"concept": concept, "entity": f"lei:{LEI}", "period": period}
+    if unit is not None:
+        dims["unit"] = unit
+    if extra_dims:
+        dims.update(extra_dims)
+    out: dict[str, Any] = {"value": value, "dimensions": dims}
+    if decimals is not None:
+        out["decimals"] = decimals
+    return out
+
+
+def duration_for_days(days: int) -> str:
+    from datetime import datetime, timedelta
+
+    end = datetime(2024, 1, 1)
+    return f"{(end - timedelta(days=days)).isoformat()}/{end.isoformat()}"
+
+
+def test_context_selection_rejects_dimensioned_fact() -> None:
+    facts = parse_facts(
+        report(
+            {
+                "f1": fact(
+                    "ifrs-full:ProfitLoss",
+                    DURATION_2023,
+                    "1000000",
+                    extra_dims={
+                        "ifrs-full:ContinuingAndDiscontinuedOperationsAxis": (
+                            "ifrs-full:ContinuingOperationsMember"
+                        )
+                    },
+                )
+            }
+        )
+    )
+    cell = classify_field(LEI, SPEC["profit_loss"], facts, FY_END)
+    assert cell.classification == "EXCLUDED"
+    assert cell.reason_code == "EXCL_DIMENSIONED"
+
+
+def test_undimensioned_sibling_still_wins() -> None:
+    facts = parse_facts(
+        report(
+            {
+                "f1": fact(
+                    "ifrs-full:ProfitLoss",
+                    DURATION_2023,
+                    "900000",
+                    extra_dims={
+                        "ifrs-full:ContinuingAndDiscontinuedOperationsAxis": (
+                            "ifrs-full:ContinuingOperationsMember"
+                        )
+                    },
+                ),
+                "f2": fact("ifrs-full:ProfitLoss", DURATION_2023, "1000000"),
+            }
+        )
+    )
+    cell = classify_field(LEI, SPEC["profit_loss"], facts, FY_END)
+    assert cell.classification == "STANDARD_TAG"
+    assert cell.fact is not None
+    assert cell.fact.value == "1000000"
+
+
+@pytest.mark.parametrize("days", [355, 365, 375])
+def test_period_window_accepts(days: int) -> None:
+    assert is_accepted_duration(days)
+    facts = parse_facts(
+        report({"f1": fact("ifrs-full:Revenue", duration_for_days(days), "5000000")})
+    )
+    assert classify_field(LEI, SPEC["revenue"], facts, FY_END).classification == "STANDARD_TAG"
+
+
+@pytest.mark.parametrize("days", [354, 376])
+def test_period_window_rejects(days: int) -> None:
+    assert not is_accepted_duration(days)
+    facts = parse_facts(
+        report({"f1": fact("ifrs-full:Revenue", duration_for_days(days), "5000000")})
+    )
+    cell = classify_field(LEI, SPEC["revenue"], facts, FY_END)
+    assert cell.classification == "EXCLUDED"
+    assert cell.reason_code == "EXCL_PERIOD_WINDOW"
+
+
+def test_revenue_no_substitution() -> None:
+    facts = parse_facts(
+        report(
+            {
+                "f1": fact(
+                    "ifrs-full:RevenueFromContractsWithCustomers", DURATION_2023, "5000000"
+                )
+            }
+        )
+    )
+    cell = classify_field(LEI, SPEC["revenue"], facts, FY_END)
+    assert cell.classification == "EXCLUDED"
+    assert cell.reason_code == "EXCL_REVENUE_SUBSTITUTE_ONLY"
+    assert cell.fact is None
+
+
+def test_duplicate_decimals_highest_precision_wins() -> None:
+    facts = parse_facts(
+        report(
+            {
+                "f1": fact("ifrs-full:Assets", INSTANT_2023, "1234000", decimals=-3),
+                "f2": fact("ifrs-full:Assets", INSTANT_2023, "1234321", decimals=0),
+            }
+        )
+    )
+    cell = classify_field(LEI, SPEC["assets"], facts, FY_END)
+    assert cell.classification == "STANDARD_TAG"
+    assert cell.fact is not None
+    assert cell.fact.value == "1234321"
+
+
+def test_duplicate_decimals_disagreement_excluded_and_logged(tmp_path: Path) -> None:
+    facts = parse_facts(
+        report(
+            {
+                "f1": fact("ifrs-full:Assets", INSTANT_2023, "1234000", decimals=-3),
+                "f2": fact("ifrs-full:Assets", INSTANT_2023, "1299000", decimals=0),
+            }
+        )
+    )
+    cell = classify_field(LEI, SPEC["assets"], facts, FY_END)
+    assert cell.classification == "EXCLUDED"
+    assert cell.reason_code == "EXCL_DUPLICATE_DISAGREEMENT"
+
+    db = tmp_path / "t.sqlite"
+    conn = sqlite3.connect(db)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(Path("db/schema.sql").read_text(encoding="utf-8"))
+    conn.execute(
+        "INSERT INTO filing (lei, country, fy_end, pkg_url, sha256, retrieved_at, "
+        "chosen_reason, api_id, filing_index, package_path, json_path, xhtml_path) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (LEI, "FI", "2023-12-31", "u", "h", "t", "test", "1", "i", "p", "j", "x"),
+    )
+    write_cells(conn, [cell], "test.json")
+    rows = conn.execute("SELECT * FROM exclusion").fetchall()
+    conn.close()
+    assert len(rows) == 1
+    assert rows[0]["reason_code"] == "EXCL_DUPLICATE_DISAGREEMENT"
+
+
+def test_extension_only_is_not_standard_and_counted() -> None:
+    facts = parse_facts(report({"f1": fact("eg:TotalRevenues", DURATION_2023, "5000000")}))
+    cell = classify_field(LEI, SPEC["revenue"], facts, FY_END)
+    assert cell.classification == "NOT_STANDARD_TAG"
+    assert cell.extension_candidates == 1
+
+
+def test_prior_year_fact_alone_is_period_missing() -> None:
+    facts = parse_facts(
+        report(
+            {
+                "f1": fact(
+                    "ifrs-full:Assets", "2023-01-01T00:00:00", "1000000", decimals=0
+                )
+            }
+        )
+    )
+    cell = classify_field(LEI, SPEC["assets"], facts, FY_END)
+    assert cell.classification == "EXCLUDED"
+    assert cell.reason_code == "EXCL_PERIOD_MISSING"
+</file>
+<file path="tests/test_fetcher.py">
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from src.fetcher import ContentHashMismatchError, assert_pinned_hash, open_db, sha256_file
+
+LEI = "743700RSFZUIQYABYT14"
+
+
+def indexed_db(tmp_path: Path, sha256: str) -> sqlite3.Connection:
+    conn = open_db(tmp_path / "corpus.sqlite", Path("db/schema.sql"))
+    conn.execute(
+        "INSERT INTO filing (lei, country, fy_end, pkg_url, sha256, retrieved_at, "
+        "chosen_reason, api_id, filing_index, package_path, json_path, xhtml_path) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (LEI, "FI", "2023-12-31", "u", sha256, "t", "test", "1", "i", "p", "j", "x"),
+    )
+    conn.commit()
+    return conn
+
+
+def test_content_hash_pinning(tmp_path: Path) -> None:
+    original = tmp_path / "pkg.zip"
+    original.write_bytes(b"original package bytes")
+    pinned = sha256_file(original)
+    conn = indexed_db(tmp_path, pinned)
+
+    assert_pinned_hash(conn, LEI, pinned)
+
+    original.write_bytes(b"republished package bytes")
+    changed = sha256_file(original)
+    assert changed != pinned
+    with pytest.raises(ContentHashMismatchError):
+        assert_pinned_hash(conn, LEI, changed)
+
+    still = conn.execute("SELECT sha256 FROM filing WHERE lei = ?", (LEI,)).fetchone()["sha256"]
+    conn.close()
+    assert still == pinned
+
+
+def test_unknown_lei_is_not_pinned(tmp_path: Path) -> None:
+    conn = indexed_db(tmp_path, "deadbeef")
+    assert_pinned_hash(conn, "OTHERLEI000000000000", "anything")
+    conn.close()
+</file>
+<file path="tests/__init__.py">
+[error reading file]
+</file>
+<file path="pyproject.toml">
+[project]
+name = "esef-bench"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "xbrl-filings-api==1.0",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.10",
+    "pytest>=8.0",
+]
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = "xbrl_filings_api.*"
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+</file>
+<file path="SCHEMA.md">
+# SCHEMA — the six fields
+
+Frozen before any coverage number is computed. Commit this file, then pass its sha to
+`pilot_coverage.py`; the sha is reproduced in `reports/G1.md`.
+
+## Source of the concept strings
+
+Commission Delegated Regulation (EU) 2019/815, consolidated text as applicable from
+2025-01-01 (CELEX 02019R0815-20250101), **Annex VI** — the element table of the ESEF core
+taxonomy. Resolved in-session by parsing the table rows of the consolidated HTML: each row
+carries prefix, element name, item type + period type + balance, label role, label, and IFRS
+reference. Element names are broken by typesetting whitespace in the HTML ("CashAndCash
+Equivalents"); whitespace is stripped before matching.
+
+Annex VI declares the prefix binding:
+
+    ifrs-full -> https://xbrl.ifrs.org/taxonomy/2024-03-27/ifrs-full
+
+The date segment is taxonomy-version specific. Filings for FY2020–FY2023 bind `ifrs-full` to
+earlier versions (e.g. `.../2021-03-24/ifrs-full`). Matching is therefore on
+**namespace-family + local name**, never on the literal string `ifrs-full:Revenue`:
+`ns.startswith("https://xbrl.ifrs.org/taxonomy/") and ns.endswith("/ifrs-full")`. The `ifrs-full`
+prefix itself is a report-local shorthand and is resolved through
+`documentInfo.namespaces` (xBRL-JSON 1.0, §1.1.3).
+
+`ifrs-full:AssetsTotal` does not exist. A search of the whole consolidated Annex VI text for
+`AssetsTotal` and `TotalAssets` returns zero hits.
+
+## The six fields
+
+| Field key | Concept (local name in the ifrs-full namespace) | Item type | Period type | Balance | Annex VI reference column |
+| --- | --- | --- | --- | --- | --- |
+| `revenue` | `Revenue` | Monetary | duration | credit | IAS 1.82 a Disclosure, IAS 1.102/1.103 Example, IFRS 8.23 a, IFRS 8.28 a |
+| `profit_loss` | `ProfitLoss` | Monetary | duration | credit | IAS 1.81A a Disclosure, IAS 1.106 d (i), IAS 7.18 b |
+| `assets` | `Assets` | Monetary | instant | debit | IAS 1.55 Disclosure, IFRS 8.23, IFRS 8.28 c |
+| `equity` | `Equity` | Monetary | instant | credit | IAS 1.55 Disclosure, IAS 1.78 e |
+| `liabilities` | `Liabilities` | Monetary | instant | credit | IAS 1.55 Disclosure, IFRS 8.28 d |
+| `cash_and_cash_equivalents` | `CashAndCashEquivalents` | Monetary | instant | debit | IAS 1.54 i Disclosure, IAS 7.45 Disclosure |
+
+Related elements that exist and must **not** be substituted:
+
+- `RevenueFromContractsWithCustomers` (Monetary, duration, credit; IFRS 15.113 a, IFRS 15.114).
+  Presence without `Revenue` yields `EXCLUDED(EXCL_REVENUE_SUBSTITUTE_ONLY)`.
+- `EquityAndLiabilities` (Monetary, instant, credit; IAS 1.55). Not a substitute for `Liabilities`.
+- `CashAndCashEquivalentsIfDifferentFromStatementOfFinancialPosition` (Monetary, instant, debit;
+  IAS 7.45 Common practice). Not a substitute for `CashAndCashEquivalents`.
+
+## Sign
+
+The balance attribute above is the taxonomy's natural balance, not a transformation. The
+xBRL-JSON `value` is the signed fact value as reported; Inline XBRL `sign` and negated
+presentation labels are display concerns that are already resolved in the OIM fact value.
+No sign flip is applied anywhere in `pilot_coverage.py`. A loss therefore appears as a negative
+`ProfitLoss`; that is correct and is not an exclusion condition.
+
+## Scale
+
+There is no scale aspect in the OIM. `scale` exists as an Inline XBRL transform attribute only;
+xBRL-JSON values are already unscaled. The `fact_pilot.scale` column is retained for schema
+stability and is always NULL. [unverified: that every filings.xbrl.org converter emits fully
+unscaled values — cheapest check is the magnitude sanity check below.]
+
+## Precision
+
+`decimals` is an integer, negative for thousands/millions rounding; an omitted `decimals` key
+means infinite precision (xBRL-JSON 1.0, §1). Duplicate resolution: keep the highest precision
+fact; consistency test is `round(a, min_decimals) == round(b, min_decimals)`.
+
+## Empirical cross-check against fixtures (run after `fetcher.py pilot`)
+
+    uv run python -c "import json,glob;print(sorted({f['dimensions']['concept'] for p in glob.glob('data/packages/*/*.json') for f in json.load(open(p,encoding='utf-8'))['facts'].values() if 'Revenue' in f['dimensions']['concept'] or 'Assets' in f['dimensions']['concept']}))"
+
+Expected: the local names above appear verbatim after the report's `ifrs-full` prefix. Magnitude
+sanity check for the scale assumption: `Assets` for a mid-cap Finnish issuer should be 1e8–1e10,
+not 1e2–1e4.
+</file>
+
