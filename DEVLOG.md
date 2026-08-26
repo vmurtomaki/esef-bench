@@ -183,6 +183,12 @@ Hiab and Outokumpu fail *both* fields, both times by omitting the aggregate in f
 its components. That is suggestive of the shared-tagging-vendor premise behind §5.2's
 clustering justification, but n=2 is not enough to lean on.
 
+## Phase 2 — Redactor and leakage assertion
+
+- **G2 byte-stream assertion:** The G2b assertion (that no gold concept local name appears in the bytes) as literally specified could never pass. Four of the six concept local names are the IAS 1 line labels the model has to read, necessitating the machine-readable projection.
+- **Regex `[^"]*` silent truncation:** A global `-replace` with `[^"]*` silently truncated `IX_NS`, disabling every strip step while `mypy --strict` reported success. The failure surfaced only as 224 concept hits eight minutes later during evaluation.
+- **Artifact policy:** Pre-commit scripts deliberately do not call `src.redact` or `src.pilot_coverage`. A check that regenerates its own input cannot detect drift. Reports and artifacts must be rebuilt manually before running checks.
+
 ## Overall takeaways
 
 - Every wrong number this phase came from **state**, not from logic: a stale SQLite row, a

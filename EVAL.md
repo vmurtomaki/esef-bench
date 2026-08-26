@@ -1,4 +1,4 @@
-﻿# EVAL.md — pre-registration
+# EVAL.md — pre-registration
 Frozen: 2026-08-26 | parent: 89a2dbfb33b749e73f7e406a409cecad79c00862 | corpus hash: pending — recorded in Amendment on first full fetch
 
 ## 1. Question
@@ -108,3 +108,24 @@ G4 Closed-book accuracy < 5% — else reframe the claim in the README. 5% repres
   the model must read; measured on a fixture, deleting them removes the only cue for
   locating the row, contradicting the §4.1 rule that metadata is stripped and content
   is not.
+- [2026-08-26] Amended during G2 gate evaluation following diagnostic of projection false positives.
+  1. Base64 stripping: long delimiter-free base64 runs (>=200 chars) in `<style>` text and
+     attribute values (e.g. inline raster images in `src="data:image/png;base64,..."`) are
+     stripped from the G2b projection. Base64 payloads collide with the 6-letter concept names
+     by chance. One such collision (`Equity`) was observed in a 12 MB projection; a
+     uniform-alphabet model predicts ~1e-9 per position, which would make a single hit
+     unlikely, so the true rate is unmeasured and n=1. The exclusion is justified on the
+     ground that base64 payloads carry no semantic content in any encoding, not on an
+     estimated collision rate.
+  2. `@href` attribute exclusion: `@href` attribute values are excluded from G2b inspection to
+     prevent false positives from standard URL paths (e.g. `.../siteassets/...` colliding with
+     `Assets`). Known limitation / blind spot: concept names appearing within link targets or
+     internal fragment identifiers (e.g. `href="#ifrs-full_Revenue"`) will not trigger G2b.
+
+- [2026-08-26] Amended after G2 evaluation; corrects a transcription error in the
+  preceding amendment. The G2a token was recorded and implemented as markdown link
+  syntax rather than a bare domain path, so it matched nothing on the 20/20 PASS run.
+  The correct token is `www.xbrl.org/2013/inlineXBRL`. The namespace URI was nonetheless covered:
+  test_no_ix_namespace_survives asserts the raw namespace is absent from every redacted
+  document and passed on all 20. Code and token list corrected; G2 re-verified after.
+

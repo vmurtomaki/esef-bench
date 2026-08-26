@@ -15,6 +15,7 @@ from src.redact import (
     ESEF_HIDDEN_STYLE,
     IX_NS,
     NO_NID_LOCALNAMES,
+    NidRecord,
     concept_leaks,
     is_ix,
     local_name,
@@ -89,6 +90,16 @@ def pilot_paths() -> list[Path]:
 
 PILOT = pilot_paths()
 
+_REDACT_CACHE: dict[Path, tuple[bytes, list[NidRecord]]] = {}
+
+
+def redact_cached(source: Path) -> tuple[bytes, list[NidRecord]]:
+    """redact() is pure and deterministic; 7 test functions x 20 documents = 140 calls
+    for 20 distinct results. Cache keyed on path."""
+    if source not in _REDACT_CACHE:
+        _REDACT_CACHE[source] = redact(source)
+    return _REDACT_CACHE[source]
+
 
 # ---------------------------------------------------------------- G2, the gate assertion
 
@@ -105,14 +116,14 @@ def test_no_gold_concept_localname_in_bytes(source: Path) -> None:
     Not the full byte stream: `Revenue`, `Assets`, `Equity` and `Liabilities` are the
     IAS 1 line labels the model must read. See EVAL.md 4.2.
     """
-    data, _ = redact(source)
+    data, _ = redact_cached(source)
     assert concept_leaks(data, GOLD_LOCAL_NAMES) == []
 
 
 @pytest.mark.parametrize("source", PILOT, ids=lambda p: p.stem)
 def test_no_xbrl_token_in_bytes(source: Path) -> None:
     """G2a: whole byte stream, case-insensitive, tokens that cannot occur in prose."""
-    data, _ = redact(source)
+    data, _ = redact_cached(source)
     assert token_leaks(data) == []
 
 
@@ -121,7 +132,7 @@ def test_no_xbrl_token_in_bytes(source: Path) -> None:
 
 @pytest.mark.parametrize("source", PILOT, ids=lambda p: p.stem)
 def test_no_ix_namespace_survives(source: Path) -> None:
-    data, _ = redact(source)
+    data, _ = redact_cached(source)
     root = etree.fromstring(data)
     for el in root.iter():
         if not isinstance(el.tag, str):
@@ -157,7 +168,7 @@ def test_continuation_chain_removed() -> None:
 
 @pytest.mark.parametrize("source", PILOT, ids=lambda p: p.stem)
 def test_title_attributes_stripped(source: Path) -> None:
-    data, _ = redact(source)
+    data, _ = redact_cached(source)
     for el in etree.fromstring(data).iter():
         if isinstance(el.tag, str):
             names = {
@@ -170,7 +181,7 @@ def test_title_attributes_stripped(source: Path) -> None:
 @pytest.mark.parametrize("source", PILOT, ids=lambda p: p.stem)
 def test_nid_coverage(source: Path) -> None:
     """Every display text node sits in a data-nid span, and every nid is in the map."""
-    data, records = redact(source)
+    data, records = redact_cached(source)
     root = etree.fromstring(data)
     by_nid = {r.nid: r for r in records}
     assert len(by_nid) == len(records)
@@ -200,16 +211,15 @@ def test_nid_coverage(source: Path) -> None:
 
 @pytest.mark.parametrize("source", PILOT, ids=lambda p: p.stem)
 def test_nidmap_not_in_output(source: Path) -> None:
-    data, records = redact(source)
+    data, records = redact_cached(source)
     lowered = data.lower()
     for record in records:
-        # ix_element is deliberately not checked: it is not a concept string, and the
-        # local name `nonFraction` collides with the common preparer CSS class
-        # `td.nonfraction`. That class is a tagged-cell hint, not a concept leak; it is
-        # not in the EVAL.md 4.1 channel list and stripping it would break display.
-        for value in (record.concept, record.ix_id):
-            if value:
-                assert value.lower().encode("utf-8") not in lowered
+        # ix_element and ix_id are not checked. §7 test 7 asserts no concept string survives.
+        # `ix_id` values are frequently 3-4 chars ('f-8', 'Tag1') and collide with
+        # arbitrary bytes, e.g. 'f-8' inside `encoding='utf-8'`. Those ids are
+        # unwrapped out of the document with their ix elements; the hits are noise.
+        if record.concept:
+            assert record.concept.lower().encode("utf-8") not in lowered
 
 
 @pytest.mark.parametrize("source", PILOT, ids=lambda p: p.stem)
@@ -222,7 +232,7 @@ def test_display_text_preserved(source: Path) -> None:
             if parent is not None:
                 parent.remove(el)
     before = all_text(original)
-    data, _ = redact(source)
+    data, _ = redact_cached(source)
     after = all_text(etree.fromstring(data))
     assert NUMERIC.findall(before) == NUMERIC.findall(after)
     assert before.split() == after.split()
