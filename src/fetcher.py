@@ -30,23 +30,28 @@ EU_COUNTRIES = (
 
 # PLAN.md 6: banks and insurers are excluded wholesale. The API exposes no sector attribute,
 # so this list is the only mechanism. Populate it before running the pilot.
+# Rule: Exclude credit institutions, insurers, and asset/fund managers.
+# Keep property owners and REIT-likes (e.g., Citycon, Kojamo, SATO, Tornator, Ovaro, Investors House).
 FINANCIAL_SECTOR_LEIS: frozenset[str] = frozenset([
-    "529900C4P88APHFZ5H47",  # Ovaro Kiinteistösijoitus Oyj
     "529900HEKOENJHPNN480",  # Kuntarahoitus Oyj
     "529900ODI3047E2LIV03",  # Nordea Bank Abp
     "7437000I5X6LNQOW6U59",  # Säästöpankkien Keskuspankki Suomi Oyj
     "7437001BISR7R2A9KX89",  # Sp-Kiinnitysluottopankki Oyj
+    "5493009ZDBVG2CO1O689",  # Suomen Hypoteekkiyhdistys (mortgage society, credit institution)
+    "7437003B5WFBOIEFY714",  # OP Osuuskunta
     "743700498L5THNQWVL66",  # CapMan Oyj
-    "74370058ZYOB0GIYUT38",  # Investors House Oyj
     "7437006WYM821IJ3MN73",  # Ålandsbanken Abp
+    "74370078YLPFWHE33716",  # Multitude SE
     "743700B4GXTH5JBZ6318",  # EAB Group Oyj
     "743700FTBNXAUN57RH30",  # S-Pankki Oyj
     "743700GC62JLHFBUND16",  # Aktia Bank Abp
+    "743700J2WO3J6XGFPG77",  # United Bankers Oyj
     "743700LE1ECAPXC5UT18",  # Oma Säästöpankki Oyj
     "743700LSJBDD7TMLAD92",  # Taaleri Oyj
     "743700MQ1ZDAHSP2CK94",  # Sunborn Finance Oyj
     "743700OAJK6L28Y2NN56",  # Mandatum Oyj
     "743700R4FA6AVH5J3D68",  # eQ Oyj
+    "743700T69OBBJO7TCA15",  # Finnvera Oyj
     "743700UF3RL386WIDA22",  # Sampo Oyj
     "743700VK1NB8HRGTQH74",  # Alisa Pankki Oyj
     "984500F4CCF3AD74F766",  # Evli Oyj
@@ -277,13 +282,20 @@ def main(argv: Sequence[str]) -> int:
         write_corpus_scope(count_universe())
         return 0
     conn = open_db()
+    successes = 0
     try:
         for lei in pilot_leis():
-            fetch_package(conn, lei)
-            sys.stdout.write(f"fetched {lei}\n")
+            try:
+                fetch_package(conn, lei)
+                sys.stdout.write(f"fetched {lei}\n")
+                successes += 1
+            except ContentHashMismatchError:
+                raise
+            except Exception as exc:
+                sys.stderr.write(f"skipped {lei}: {type(exc).__name__}: {exc}\n")
     finally:
         conn.close()
-    return 0
+    return 0 if successes == PILOT_SIZE else 1
 
 
 if __name__ == "__main__":

@@ -5,3 +5,4 @@
 .venv/
 data/
 scripts/llm_context.txt
+fetcher_stderr.log

@@ -16,7 +16,7 @@ function ShouldIncludeContent($File) {
     $ExcludeExtensions = @(
         '.png', '.jpg', '.jpeg', '.webp', '.gif', '.pdf', '.zip', '.tar', '.gz', 
         '.lock', '.faiss', '.pt', '.pth', '.tensors', '.index', '.pyc', '.pyd', 
-        '.csv', '.parquet', '.tfstate', '.backup'
+        '.csv', '.parquet', '.tfstate', '.backup', '.json', '.xhtml', '.sqlite'
     )
     
     # Exclude specific files that add noise to the LLM context

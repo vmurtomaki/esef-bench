@@ -1,20 +1,49 @@
 # CORPUS_SCOPE
 
-Status: **UNKNOWN — not yet measured.** This file is overwritten by
-`uv run python src/fetcher.py scope`, which streams every filing page from
-filings.xbrl.org with `flags=GET_ENTITY` and counts distinct `Entity.identifier` values.
+Retrieved: 2026-08-26T00:44:20+00:00
+Source: filings.xbrl.org JSON:API via xbrl-filings-api 1.0, flags=GET_ENTITY.
+Unit: distinct `Entity.identifier` (LEI) values, all financial years present in the
+repository, before financial-sector exclusion.
+
+*Note on EU-27: The union counts an issuer once per country it files in; cross-market filers inflate this slightly.*
+*Note on Nordic: Expanding here breaks the shared-language cluster property (§5.2) by adding SV/NO/DA filings.*
 
 | Scope | Distinct LEIs |
 | --- | --- |
-| FI | UNKNOWN |
-| Nordic (FI+SE+NO+DK+IS) | UNKNOWN |
-| EU-27 | UNKNOWN |
+| FI (raw count) | 164 |
+| FI (usable frame post-exclusions) | 149 |
+| Nordic (FI+SE+NO+DK+IS) | 1257 |
+| EU-27 | 2825 |
 
-Cheapest command that resolves all three (single pass, one HTTP request per 200 filings):
+## Per-country breakdown
 
-    uv run python src\fetcher.py scope
-
-Counting note: the repository contains ESEF, UKSEF (GB) and Ukrainian filings. EU-27 is the
-union over the hardcoded member-state list in `fetcher.EU_COUNTRIES`; GB and UA are outside it.
-The count is over all financial years present in the repository and precedes financial-sector
-exclusion, so it is an upper bound on usable clusters G.
+| Country | Distinct LEIs |
+| --- | --- |
+| AT | 85 |
+| BE | 108 |
+| CY | 32 |
+| CZ | 26 |
+| DK | 363 |
+| EE | 16 |
+| ES | 134 |
+| FI | 164 |
+| FR | 290 |
+| GB | 779 |
+| GR | 56 |
+| HR | 95 |
+| HU | 40 |
+| IS | 28 |
+| IT | 223 |
+| LT | 27 |
+| LU | 84 |
+| LV | 13 |
+| MT | 58 |
+| NL | 156 |
+| NO | 289 |
+| PL | 322 |
+| PT | 42 |
+| RO | 36 |
+| SE | 413 |
+| SI | 26 |
+| SK | 17 |
+| UA | 3199 |
