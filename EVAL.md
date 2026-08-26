@@ -76,5 +76,10 @@ G4 Closed-book accuracy < 5% — else reframe the claim in the README. 5% repres
   §6.2 Connor 1987 assumes independent pairs; under issuer clustering the normal
   approximation understates required corpus. Corrected by pilot ρ̂ in the §6.3 amendment.
   §9.1 assertions are explicitly non-gating diagnostics.
+  §2.1/§3.1: `country` in filings.xbrl.org is a per-filing attribute (submission
+  market/OAM), not the issuer's home market; an issuer may have filings under several.
+  The frame is therefore defined as filings carrying country='FI', and the selected
+  filing for each issuer is its latest FI filing. Issuers whose primary listing is
+  elsewhere (e.g. Estonian issuers with an FI-submitted filing) are in scope.
 - [2026-08-26] Sections 1–3 were frozen after the fetcher and classifier were written, but before any coverage number was computed.
 - [2026-08-26] Sections 4–9 were written on this date, also before any coverage number was computed, meaning results were not visible.

@@ -129,18 +129,21 @@ def describe_choice(filing: Any, popped_langs: Sequence[str | None]) -> str:
     return (
         f"language={lang!s}; preference={'>'.join(LANGUAGE_PREFERENCE)}; "
         f"dropped_language_versions={alternatives}; "
-        f"period={filing.last_end_date!s}; filing_index={filing.filing_index}"
+        f"period={filing.last_end_date!s}; country={filing.country}; "
+        f"filing_index={filing.filing_index}"
     )
 
 
-def select_filing(lei: str) -> tuple[Any, str]:
-    """Query one issuer, strip redundant language versions, return (filing, chosen_reason)."""
-    filings: Any = xf.get_filings(
+def select_filing(lei: str, country: str = PILOT_COUNTRY) -> tuple[Any, str]:
+    """Query one issuer, keep only filings submitted in `country`, strip redundant
+    language versions, return (filing, chosen_reason)."""
+    all_filings: Any = xf.get_filings(
         filters={"entity.identifier": lei},
         flags=xf.GET_ENTITY,
     )
+    filings: Any = xf.FilingSet(f for f in all_filings if f.country == country)
     if len(filings) == 0:
-        msg = f"no filings for LEI {lei}"
+        msg = f"no {country} filings for LEI {lei}"
         raise ValueError(msg)
     popped: Any = filings.pop_duplicates(languages=list(LANGUAGE_PREFERENCE))
     popped_langs = [f.language for f in popped]
