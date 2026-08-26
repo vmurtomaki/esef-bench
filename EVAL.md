@@ -83,3 +83,28 @@ G4 Closed-book accuracy < 5% — else reframe the claim in the README. 5% repres
   elsewhere (e.g. Estonian issuers with an FI-submitted filing) are in scope.
 - [2026-08-26] Sections 1–3 were frozen after the fetcher and classifier were written, but before any coverage number was computed.
 - [2026-08-26] Sections 4–9 were written on this date, also before any coverage number was computed, meaning results were not visible.
+- [2026-08-26] Amended before any extraction result was computed; results not visible.
+  §2.4: the lenient evidence variant is defined as "nid within the same <tr>". Measured
+  on the pilot, 2 of 20 filings (LEI 2138007FRMWVPUDCMA45, 5299000J2N45DDNE4Y28) emit
+  0 of 849 ix:nonFraction facts inside any xhtml:tr; their primary statements carry
+  no table structure. For any (issuer, field) whose gold nid has no <tr> ancestor, the
+  lenient score is set equal to the strict score and the issuer is flagged
+  NO_TABLE_STRUCTURE in the results table. The lenient/strict gap is reported over the
+  <tr>-bearing subset only, with n stated. Evidence correctness remains non-gating
+  (§7.5), so this affects no gate and no primary endpoint.
+- [2026-08-26] Amended before G2 evaluation; leakage assertion results not visible.
+  §4.2 is unchanged in substance; this records its operational definition, fixed before
+  any assertion was run against the corpus. The frozen text names channels but not the
+  byte-level object under test. Two assertions implement it:
+  G2a — whole byte stream, case-insensitive, for tokens that cannot occur in prose:
+  `ifrs-full:`, `xbrli:`, `xbrldi:`, `ix:`, `-esef-ix-hidden`, `xbrl.ifrs.org`,
+  `www.xbrl.org/2013/inlineXBRL`, `xbrl.org/2003/instance`.
+  G2b — the six gold concept local names, case-insensitive, over the machine-readable
+  projection: element names, attribute names, attribute values, comments, processing
+  instructions, the `<head>` subtree and `<style>` bodies, excluding `<body>` text nodes.
+  G2b is strictly broader than the frozen wording: it also covers `@class`, `@style` and
+  comments, which §4.2 does not name. `<body>` text is excluded because four of the six
+  local names (`Revenue`, `Assets`, `Equity`, `Liabilities`) are the IAS 1 line labels
+  the model must read; measured on a fixture, deleting them removes the only cue for
+  locating the row, contradicting the §4.1 rule that metadata is stripped and content
+  is not.
