@@ -69,5 +69,12 @@ G4 Closed-book accuracy < 5% — else reframe the claim in the README. 5% repres
 - If bootstrap intervals show no widening relative to i.i.d. intervals on highly clustered synthetic data, the resampling is resampling cells instead of issuers.
 
 ## 10. Amendments
+
+- [2026-08-26] Amended before any coverage number was computed; results not visible.
+  §2.1 target population fixed to FI; expansion to Nordic/EU requires a G3 amendment.
+  §7.2 Δ=0.03 justified as the smallest operationally meaningful difference that bounds extraction noise.
+  §6.2 Connor 1987 assumes independent pairs; under issuer clustering the normal
+  approximation understates required corpus. Corrected by pilot ρ̂ in the §6.3 amendment.
+  §9.1 assertions are explicitly non-gating diagnostics.
 - [2026-08-26] Sections 1–3 were frozen after the fetcher and classifier were written, but before any coverage number was computed.
 - [2026-08-26] Sections 4–9 were written on this date, also before any coverage number was computed, meaning results were not visible.
