@@ -185,23 +185,102 @@ clustering justification, but n=2 is not enough to lean on.
 
 ## Phase 2 — Redactor and leakage assertion
 
-- **G2 byte-stream assertion:** The G2b assertion (that no gold concept local name appears in the bytes) as literally specified could never pass. Four of the six concept local names are the IAS 1 line labels the model has to read, necessitating the machine-readable projection.
-- **Regex `[^"]*` silent truncation:** A global `-replace` with `[^"]*` silently truncated `IX_NS`, disabling every strip step while `mypy --strict` reported success. The failure surfaced only as 224 concept hits eight minutes later during evaluation.
-- **Artifact policy:** Pre-commit scripts deliberately do not call `src.redact` or `src.pilot_coverage`. A check that regenerates its own input cannot detect drift. Reports and artifacts must be rebuilt manually before running checks.
+### Milestone 7 — The gate as specified could not pass
 
-## Overall takeaways
+Phase 2's §7 defined G2 as: for each of the six gold concept local names, a
+case-insensitive search over the redacted document's full byte stream returns zero
+matches. Measured on the XBRL International example fixture, after deleting `ix:header`
+entirely, the remaining *displayed* text yields 5 matches for `Assets` ("Non-current
+assets", "Total current assets", "Total assets"), 6 for `Equity`, and 2 for `Liabilit*`.
+Four of the six names — `Revenue`, `Assets`, `Equity`, `Liabilities` — are the IAS 1
+line labels; `ProfitLoss` and `CashAndCashEquivalents` are camel-case compounds and do
+not collide. Deleting the labels removes the only cue the model has for locating a row,
+which contradicts the same section's rule that metadata is stripped and content is not.
 
-- Every wrong number this phase came from **state**, not from logic: a stale SQLite row, a
-  blocklist edited between runs, a working tree that had drifted from the reviewed diffs.
-  The classifier itself was correct from first write and needed no changes after the tests
-  passed.
-- The two authoritative sources — the RTS text and the installed package's own source —
-  answered in minutes what would otherwise have been guesses carried forward as
-  `[unverified]` for the rest of the project. Reading `constraints()`-level detail is
-  what separates verified from lucky.
-- A pre-registration is only worth the discipline it imposes *after* results are visible.
-  Three of this phase's four G1 runs were discarded for procedural reasons even though two
-  of them would have passed the gate. That is the mechanism working, not friction.
-- `92.5% → 93.3%` across frames with a 90% threshold means the margin is 4 cells at n=20.
-  At corpus scale the rate may drift below, and the pre-registered response is §7's cut
-  order (6 fields → 4), never an edit to the threshold.
+`EVAL.md` §4.2 had already been rewritten pre-freeze to assert on the machine-readable
+channel (Milestone 3), so the frozen pre-registration and the phase prompt disagreed.
+The pre-registration won. §4.2 names channels but not a byte-level object, so the
+implementation splits into two assertions, recorded in §10 before any corpus run:
+
+- **G2a** — whole byte stream, case-insensitive, for tokens that cannot occur in prose.
+- **G2b** — the six local names over a *machine-readable projection*: element names,
+  attribute names, attribute values, comments, PIs, the `<head>` subtree and `<style>`
+  bodies, excluding `<body>` text. Strictly broader than §4.2's wording, since it also
+  covers `@class` and `@style`.
+
+### Milestone 8 — Three false positives, each a different channel
+
+G2 failed on 2 of 20 on the first corpus run, plus 8 documents failing a supporting test.
+None was a leak.
+
+| Document | Hit | Cause |
+| --- | --- | --- |
+| 8 filings | `ix_id` = `'f-8'`, `'Tag1'` | 3–4 char fact ids colliding with arbitrary bytes; `'f-8'` sits inside `encoding='utf-8'`. §7's test 7 asserts no *concept string* survives; `ix_id` is not one. |
+| YIT | `Assets` ×3 | `href="https://www.yitgroup.com/siteassets/..."` — `siteassets` contains `assets`. |
+| KONE | `Equity` ×1 | 1.24 MB `src="data:image/png;base64,…"` attribute. Base64 collides with 6-letter names by chance. |
+
+The base64 and `@href` exclusions went into §10 as separate amendments with the
+distinction stated: dropping base64 removes bytes that carry no semantic content in any
+encoding, while excluding `@href` narrows what the gate inspects and leaves a named blind
+spot (`href="#ifrs-full_Revenue"` would not trigger G2b).
+
+### Milestone 9 — A one-line edit that disabled the entire redactor
+
+The G2a token list contained a markdown-linkified URL — an editor had rewritten
+`www.xbrl.org/2013/inlineXBRL` as `[text](url)`, so that token matched nothing. Fixing
+it by `-replace '"[^"]*www\.xbrl\.org/2013/inlineXBRL[^"]*"'` against the whole file
+also matched `IX_NS = "http://www.xbrl.org/2013/inlineXBRL"`, three lines away,
+truncating it to the bare domain. `is_ix()` then compared every element tag against the
+wrong namespace, returned False for all of them, and `strip()` ran to completion doing
+nothing. 20 redacted files were written with every `ix:` element, `@name`, `@contextRef`
+and `@scale` intact.
+
+`uv run mypy --strict` reported success throughout — a wrong string literal is still a
+valid `str`. The only signal was G2b reporting 224 `Revenue` hits in KONE.
+
+**Diagnosis by inference failed three times.** First hypothesis: the quadratic
+`-esef-ix-hidden` regex. Second: a base64 run in `<style>` text — falsified because the
+reported offset did not move by a single byte after patching, proving the substitution
+never fired. Third: the regex had deleted `strip()` — falsified by grepping `^def `,
+which showed all 19 functions present. What settled it was printing the projection bytes
+around the failing offset together with the preceding line, which named the containing
+part (`src`, then later the truncated `IX_NS`). Every wrong guess reasoned about what
+the edit *should* have done; the right answer came from reading what the code *produced*.
+
+### Milestone 10 — Verification that cannot verify itself
+
+`verify_phase1.ps1` ran `pilot_coverage` and `redact` — which write `G1.md` and `G2.md` —
+then read those files back and asserted PASS. A check that produces its own input cannot
+detect drift. It also silently regenerated `reports/G1.md` with
+`SCHEMA.md commit: UNKNOWN`, destroying the provenance link that `SCHEMA.md` explicitly
+instructs be recorded, and deleting the hand-written Observations section.
+
+Replaced by `scripts/precommit.ps1`, which is read-only with respect to reports and puts
+the cheap structural guards first: `IX_NS` length, no markdown link syntax in any tracked
+source, and the frozen `EVAL.md` parent sha present. Those three run in under a second,
+so a corrupted constant fails immediately instead of eight minutes into pytest.
+
+Test time went 7:50 → 3:24 by caching `redact()` per path: seven parametrised test
+functions × 20 documents was 140 calls for 20 distinct results.
+
+### G2 result
+
+PASS on 20/20. `data/nidmap.sqlite` holds 565,777 nids across 20 issuers; all 112 gold
+facts join to a nid row with a matching concept. `data/nidmap.sqlite` and
+`data/redacted/*.xhtml` are git-ignored — large and fully regenerable by
+`uv run python -m src.redact`. Isolation of ground-truth concepts from the model is
+enforced by `test_nidmap_not_in_output`, not by the ignore rules.
+
+### What this phase adds to the takeaways
+
+- Milestone 5's lesson was about **state**. This phase's is about **inference**: the
+  `IX_NS` bug survived three confident wrong diagnoses and was found only by reading
+  bytes. A hypothesis about a text edit is worth less than one `Select-String` against
+  the file.
+- A string can be corrupted in transit repeatedly and invisibly. The token was mangled in
+  ten consecutive attempts across `redact.py`, `EVAL.md` and PowerShell one-liners,
+  including inside commands written to fix it. What finally worked was checking
+  `.Length` and `-match '\]\(http'` rather than eyeballing the string, because those
+  survive a copy-paste that the string itself does not.
+- `mypy --strict` passing says nothing about whether a constant holds the right value.
+  Guards that assert on *values* — `len(IX_NS) == 35` — belong next to the type checks.

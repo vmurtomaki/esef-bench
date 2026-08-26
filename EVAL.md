@@ -128,4 +128,7 @@ G4 Closed-book accuracy < 5% — else reframe the claim in the README. 5% repres
   The correct token is `www.xbrl.org/2013/inlineXBRL`. The namespace URI was nonetheless covered:
   test_no_ix_namespace_survives asserts the raw namespace is absent from every redacted
   document and passed on all 20. Code and token list corrected; G2 re-verified after.
+- [2026-08-27] Amended to correct omissions in frozen sections 3 and 5.
+  §3.4: Adjudication will be drawn from a random sample of 50 model-gold *disagreements*, not a blind sample of 50 labels regardless of agreement.
+  §5.3: The paired difference estimator requires a citation for why paired. [unverified: Dietterich, "Approximate Statistical Tests for Comparing Supervised Classification Learning Algorithms," Neural Computation 10(7), 1998 — confirm volume/pages via the MIT Press page before it goes in the README.]
 
