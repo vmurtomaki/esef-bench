@@ -359,12 +359,21 @@ def run_pilot(conn: sqlite3.Connection) -> list[Cell]:
     return cells
 
 
-def g1_report(cells: Sequence[Cell], issuer_count: int, schema_commit: str) -> str:
+def g1_verdict(cells: Sequence[Cell], issuer_count: int) -> tuple[str, float]:
+    """Single definition of the gate. Returns (PASS|FAIL|VOID, pooled coverage)."""
     denominator = issuer_count * len(FIELDS)
     standard = sum(1 for c in cells if c.classification == "STANDARD_TAG")
     coverage = standard / denominator if denominator else 0.0
-    void = issuer_count < 20
-    verdict = "VOID" if void else ("PASS" if coverage >= G1_THRESHOLD else "FAIL")
+    if issuer_count < 20:
+        return "VOID", coverage
+    return ("PASS" if coverage >= G1_THRESHOLD else "FAIL"), coverage
+
+
+def g1_report(cells: Sequence[Cell], issuer_count: int, schema_commit: str) -> str:
+    denominator = issuer_count * len(FIELDS)
+    standard = sum(1 for c in cells if c.classification == "STANDARD_TAG")
+    verdict, coverage = g1_verdict(cells, issuer_count)
+    void = verdict == "VOID"
     lines = [
         "# G1 — standard-tag coverage",
         "",
@@ -432,7 +441,8 @@ def main(argv: Sequence[str]) -> int:
         conn.close()
     G1_PATH.parent.mkdir(parents=True, exist_ok=True)
     G1_PATH.write_text(g1_report(cells, issuer_count, schema_commit), encoding="utf-8")
-    return 0
+    verdict, _ = g1_verdict(cells, issuer_count)
+    return {"PASS": 0, "FAIL": 1, "VOID": 2}[verdict]
 
 
 if __name__ == "__main__":
