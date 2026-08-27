@@ -10,8 +10,8 @@ repository, before financial-sector exclusion.
 
 | Scope | Distinct LEIs |
 | --- | --- |
-| FI (raw count) | 164 |
-| FI (usable frame post-exclusions) | 149 |
+| FI (raw count) | 170 |
+| FI (usable frame post-exclusions) | 148 |
 | Nordic (FI+SE+NO+DK+IS) | 1257 |
 | EU-27 | 2825 |
 

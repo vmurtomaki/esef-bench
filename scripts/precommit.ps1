@@ -36,6 +36,8 @@ $expected = [ordered]@{
     "reports/G1.md" = "\*\*PASS\*\*"
     "reports/G2.md" = "\*\*PASS\*\*"
     "reports/G3.md" = "\*\*VOID"
+    "reports/G5.md" = "\*\*PASS\*\*"
+    "reports/G6.md" = "\*\*(PASS|FAIL)\*\*"
 }
 foreach ($r in $expected.Keys) {
     if (-not (Test-Path $r)) { Write-Error "$r is missing." }
@@ -51,8 +53,8 @@ if ((Get-Content "reports/G3.md" -Raw -Encoding UTF8) -match "\*\*(PASS|FAIL)\*\
 }
 
 Write-Host "=== 7. Reports unmodified by this run ===" -ForegroundColor Cyan
-$dirty = & git status --porcelain reports/G1.md
-if ($dirty) { Write-Error "reports/G1.md modified: $dirty" }
+$dirty = & git status --porcelain reports/G1.md reports/COVERAGE.md
+if ($dirty) { Write-Error "generated report modified by this run: $dirty" }
 
 Write-Host "=== 8. Database & Artifact Integrity ===" -ForegroundColor Cyan
 $integrityCheck = @'
@@ -60,13 +62,15 @@ import sqlite3
 from pathlib import Path
 corpus_conn = sqlite3.connect('data/corpus.sqlite')
 corpus_cur = corpus_conn.cursor()
+frame_count = corpus_cur.execute('SELECT COUNT(*) FROM frame').fetchone()[0]
+fail_count = corpus_cur.execute('SELECT COUNT(*) FROM fetch_failure').fetchone()[0]
 filing_count = corpus_cur.execute('SELECT COUNT(*) FROM filing').fetchone()[0]
-assert filing_count == 20, f'Expected 20 filings, found {filing_count}'
+assert frame_count == 148, f'Expected a drawn frame of 148, found {frame_count}'
+assert filing_count + fail_count == frame_count, f'{filing_count} + {fail_count} != {frame_count}'
 cell_count = corpus_cur.execute('SELECT COUNT(*) FROM cell').fetchone()[0]
-assert cell_count == 120, f'Expected 120 cells, found {cell_count}'
+assert cell_count == filing_count * 6, f'Expected {filing_count * 6} cells, found {cell_count}'
 standard_count = corpus_cur.execute('SELECT COUNT(*) FROM cell WHERE classification = ?', ('STANDARD_TAG',)).fetchone()[0]
 coverage = standard_count / cell_count
-assert coverage >= 0.90, f'G1 coverage {coverage:.1%} < 90%'
 fact_pilot_count = corpus_cur.execute('SELECT COUNT(*) FROM fact_pilot').fetchone()[0]
 assert fact_pilot_count == standard_count, f'fact_pilot rows ({fact_pilot_count}) != STANDARD_TAG cells ({standard_count})'
 nid_conn = sqlite3.connect('data/nidmap.sqlite')
@@ -79,7 +83,7 @@ unmatched_gold = corpus_cur.execute('''
     SELECT f.lei, f.field, f.concept
     FROM fact_pilot f
     LEFT JOIN nidmap.nid n ON f.lei = n.lei AND f.concept = n.concept
-    WHERE n.nid IS NULL
+    WHERE n.nid IS NULL AND f.lei IN (SELECT DISTINCT lei FROM nidmap.nid)
 ''').fetchall()
 assert len(unmatched_gold) == 0, f'Unmatched gold facts without corresponding NIDs: {unmatched_gold}'
 corpus_conn.close()

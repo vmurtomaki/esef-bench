@@ -61,4 +61,33 @@ CREATE TABLE IF NOT EXISTS cell (
 );
 
 CREATE INDEX IF NOT EXISTS ix_cell_classification ON cell(classification);
-CREATE INDEX IF NOT EXISTS ix_exclusion_reason ON exclusion(reason_code);
+ CREATE INDEX IF NOT EXISTS ix_exclusion_reason ON exclusion(reason_code);
+
+-- Phase 4 / EVAL.md 11.3. The drawn frame, written before any download, so the
+-- denominator the pre-registration defines is a table and not a constant in a script.
+CREATE TABLE IF NOT EXISTS frame (
+    lei      TEXT PRIMARY KEY,
+    drawn_at TEXT NOT NULL,
+    country  TEXT NOT NULL
+);
+
+-- Phase 4 / EVAL.md 11.3. Fetch and parse failures by LEI. G5 enumerates these and
+-- returns VOID above 10% of the drawn frame.
+CREATE TABLE IF NOT EXISTS fetch_failure (
+    lei            TEXT PRIMARY KEY,
+    stage          TEXT NOT NULL,
+    exception_type TEXT NOT NULL,
+    detail         TEXT,
+    occurred_at    TEXT NOT NULL
+);
+
+-- Phase 4 / EVAL.md 11.10. Content-hash pins, never purged. purge_frame() empties
+-- `filing`, so the pin cannot live there: a re-run would otherwise find no row and
+-- accept a republished filing silently.
+CREATE TABLE IF NOT EXISTS pin (
+    lei          TEXT NOT NULL,
+    filing_index TEXT NOT NULL,
+    sha256       TEXT NOT NULL,
+    first_seen   TEXT NOT NULL,
+    PRIMARY KEY (lei, filing_index)
+);

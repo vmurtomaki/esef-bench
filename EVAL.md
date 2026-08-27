@@ -179,3 +179,136 @@ G4 Closed-book accuracy < 5% — else reframe the claim in the README. 5% repres
   exceeds the 1,050,000-token context window of one of the two chosen model families, and
   the projected corpus cost at the issuer counts §2.5 requires exceeds the project's
   budget by roughly an order of magnitude.
+
+## 11. Arm A analysis plan — a single proportion under clustering
+
+Written and frozen 2026-08-27, **before any scaled coverage number existed**. The
+verifiable form of that claim: at the commit that freezes this section, `data/corpus.sqlite`
+holds the 20-issuer pilot frame (`COUNT(*) FROM filing` = 20) and `reports/COVERAGE.md`
+does not exist. §5.3's paired-difference estimator does not apply here — Arm A has no B
+arm — so the estimator is defined afresh below rather than by reference to it.
+
+### 11.1 Estimand
+P(cell is STANDARD_TAG), where a cell is one (issuer, field) pair and field ranges over
+the six of §2.2. Classification is §3.2's context-selection rules and §3.3's reason codes,
+unchanged. **EXCLUDED cells stay in the denominator.** The quantity of interest is the
+probability that a mandated IAS 1 aggregate is machine-readable as a standard tag, not the
+probability conditional on the cell being classifiable; conditioning on classifiability
+would define away part of the finding. This is the G1 denominator (112/120) unchanged, so
+the pilot number remains comparable.
+
+### 11.2 Frame and unit
+The unit is the **issuer (LEI)**, not (issuer, submission market). The frame is FI-only, so
+each issuer contributes exactly one filing — its latest filing carrying `country='FI'`, per
+the 2026-08-26 amendment to §2.1/§3.1 — and a cross-market filer (Milestone 4, Tallinna
+Vesi) cannot appear twice. `src.fetcher.choose_filing` enforces the country filter before
+the latest-period choice; `tests/test_coverage_stats.py::test_issuer_counted_once_across_markets`
+is the assertion.
+
+Frame = sorted(distinct LEIs with at least one FI filing) − `FINANCIAL_SECTOR_LEIS`, with
+no prefix truncation. Measured 2026-08-27: 170 raw entities, 22 blocklisted, intersection
+22, giving **148**. `reports/CORPUS_SCOPE.md`'s 164 raw / 149 usable is stale and its
+"usable" figure was never 164 − 22; both are superseded here. `EXPECTED_FRAME_SIZE = 148`
+is asserted by the fetcher before any fetch; a different count on the day of the run stops
+the run, and the new count is recorded here by amendment before any coverage number is
+computed.
+
+Nordic is declined (§6 curation cost, and `CORPUS_SCOPE.md`'s shared-language warning
+against §5.2's clustering justification). Extra filing years are **out of scope**: a
+year-over-year trend changes the unit to (issuer, year, field) and adds a nesting level
+`icc_oneway` does not model. Adding it requires an amendment.
+
+### 11.3 Denominator, fetch failures, and the conditioning this creates
+Three sets, recorded in three tables:
+
+- **Drawn frame** F, written to `frame` before any download. |F| = 148.
+- **Failures** X, written to `fetch_failure` with LEI, stage and exception type.
+- **Indexed frame** I = F − X, the rows of `filing`.
+
+The denominator is 6·|I|, not 6·|F|. §7's "COUNT(*) FROM filing equals the drawn frame
+size, exactly" and its own 10%-failure tolerance cannot both hold, since any failure breaks
+the equality; the tolerance is the operative rule and the equality is restated as
+**|I| + |X| = |F|, with no LEI in both tables and no `filing` row outside `frame`**. That
+is what G5 asserts, and it is the assertion §5.3 requires to run before anything is
+computed.
+
+The consequence is stated in the headline of `reports/COVERAGE.md` rather than a footnote:
+the rate is **conditional on the filing being fetchable and parseable**. If failures
+concentrate in small issuers, the rate is biased toward large-issuer tagging practice.
+Every failure is published by LEI so the conditioning is auditable rather than assumed
+ignorable. No imputation is performed.
+
+### 11.4 Estimator
+Pooled rate p̂ = Σ_g s_g / Σ_g n_g over issuers g ∈ I, where s_g is that issuer's
+STANDARD_TAG cells and n_g its cells (6 by construction; the code does not assume it).
+Unweighted by issuer size, matching G1.
+
+### 11.5 Interval
+Non-parametric **cluster bootstrap over issuers**: resample |I| issuers with replacement,
+each contributing all of its cells, recompute p̂, take the 2.5th and 97.5th percentiles.
+B = 10,000. `numpy.random.default_rng(20260827)`. Degenerate resamples are retained, not
+discarded. No i.i.d. binomial interval is reported anywhere; `wilson_ci` exists only so the
+§9.1 widening assertion has a comparator in the test suite.
+
+### 11.6 ρ̂
+`src.pilot_stats.icc_oneway`, reused verbatim, applied to the STANDARD_TAG indicator with
+the issuer as cluster. Reported **raw and never clamped** — `src.power.clamp_rho` exists
+only to protect DEFF, and Arm A computes no DEFF. If the indicator has zero total variance
+the estimator raises and ρ̂ is reported as UNDEFINED, not as 1.0.
+
+ρ̂ near 1 means coverage is an issuer-level property rather than a field-level one. It does
+not invalidate the rate; it means the effective sample size is nearer |I| than 6·|I|, which
+the interval already reflects.
+
+### 11.7 Secondary, descriptive, non-gating
+Per-field rates, per-country rates, the full exclusion table by reason code, the
+extension-candidate upper bound of §3.3, and the failure list. The per-country table has
+one row by construction under an FI-only frame and is not evidence of cross-country
+homogeneity.
+
+### 11.8 Gates
+- **G5 — frame integrity.** The six assertions of `src.coverage_stats.g5_checks`.
+  **VOID**, not PASS, if |X| > 0.10·|F|. FAIL if any assertion fails. No coverage number is
+  computed unless G5 is PASS.
+- **G6 — exclusion rate.** §9's second falsifier: pooled EXCLUDED rate over all reason
+  codes ≤ 25%. On failure the field list is **not** narrowed; `COVERAGE.md` carries the
+  exclusion rate in its headline and names the dominant reason codes.
+
+### 11.9 Falsification
+- Pooled coverage ≥ 99% at scale **falsifies** the finding: the pilot's 93.3% was then an
+  artifact of twenty large-cap issuers.
+- Materially lower coverage **strengthens** the finding but requires first ruling out
+  failures concentrated in small issuers (§11.3), which would be a harness defect.
+- G5 VOID means no rate is claimed at all.
+
+### 11.10 Content-hash pinning under purge-before-insert
+`purge_frame` empties `frame`, `filing`, `cell`, `exclusion`, `fact_pilot` and
+`fetch_failure` before insertion (Milestone 5, Problem 2). §3.1's SHA-256 pin therefore
+cannot live in `filing`, or a re-run would silently accept a republished filing. Pins move
+to a `pin` table keyed (lei, filing_index) that `purge_frame` does not touch, and
+`assert_pin` raises `ContentHashMismatchError` on a changed hash for the same
+`filing_index`. A *different* `filing_index` — a newly published year — is not a pin
+violation and is indexed; it is visible as a changed `fy_end`.
+
+### 11.11 json-only fetch, and what `filing.sha256` now means
+Arm A reads xBRL-JSON only (§5.5). `Filing.download(files=["json"])` is valid without
+`"package"` (verified against the `xbrl-filings-api` 1.0 sdist: `FILE_STRING_CHOICE =
+('json', 'package', 'xhtml')` and `download_specs_construct._get_filing_download_specs`
+raises only for a file string outside that tuple). Two consequences, recorded here because
+they change the meaning of stored columns:
+
+1. **`filing.sha256` holds the SHA-256 of the JSON file, not of the package.** With no
+   package downloaded there are no package bytes to hash. `api_sha256` still holds
+   `Filing.package_sha256` as advertised. `check_corruption` is inert for `json` — the API
+   advertises no JSON checksum — so the download is unverified against the server and the
+   pin is a *local* consistency guarantee across runs only.
+2. **`package_path` and `xhtml_path` are written as empty strings.** The DDL declares them
+   NOT NULL; the columns are retained for schema stability, as `fact_pilot.scale` is.
+
+A filing whose `json_url` is absent yields no download and no exception from the library —
+it logs a warning and returns. `fetch_json` raises `JsonUnavailableError` in that case so
+the issuer lands in `fetch_failure` rather than indexing the string `"None"` as a path.
+
+### 11.12 Not done here
+No model call, no API key, no `src/extract.py`. Arm B (§4.3–4.4, G4) is untouched by this
+section. G2 remains inapplicable to Arm A: no document leaves the machine.
