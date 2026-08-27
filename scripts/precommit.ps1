@@ -30,11 +30,24 @@ Write-Host "=== 5. pytest (full suite) ===" -ForegroundColor Cyan
 if ($LASTEXITCODE -ne 0) { Write-Error "pytest failed." }
 
 Write-Host "=== 6. Gate verdicts (read-only) ===" -ForegroundColor Cyan
-foreach ($r in @("reports/G1.md", "reports/G2.md")) {
+# Per-report expected verdict. A blanket "PASS or VOID" would let a regressed
+# G1 or G2 through by degrading to VOID, so each gate names its own.
+$expected = [ordered]@{
+    "reports/G1.md" = "\*\*PASS\*\*"
+    "reports/G2.md" = "\*\*PASS\*\*"
+    "reports/G3.md" = "\*\*VOID"
+}
+foreach ($r in $expected.Keys) {
     if (-not (Test-Path $r)) { Write-Error "$r is missing." }
-    if ((Get-Content $r -Raw -Encoding UTF8) -notmatch "\*\*PASS\*\*") {
-        Write-Error "$r does not record PASS."
+    $body = Get-Content $r -Raw -Encoding UTF8
+    if ($body -notmatch $expected[$r]) {
+        Write-Error "$r does not record the expected verdict ($($expected[$r]))."
     }
+}
+# G3 is VOID because p_d and rho were never measured. If it ever records PASS or
+# FAIL, a pilot was run and EVAL.md 10 needs a new amendment before this passes.
+if ((Get-Content "reports/G3.md" -Raw -Encoding UTF8) -match "\*\*(PASS|FAIL)\*\*") {
+    Write-Error "reports/G3.md records PASS/FAIL; G3 had no measured inputs."
 }
 
 Write-Host "=== 7. Reports unmodified by this run ===" -ForegroundColor Cyan
@@ -85,6 +98,16 @@ try {
 } finally {
     Remove-Item $tmpPy -ErrorAction SilentlyContinue
 }
+
+Write-Host "=== 9. No extraction results exist ===" -ForegroundColor Cyan
+# EVAL.md 10 (2026-08-27) asserts the scope change was made before any model
+# response was visible, and offers exactly this as the verifiable test. If the
+# file appears, the assertion is false and the amendment is void.
+if (Test-Path "data/responses.sqlite") {
+    Write-Error "data/responses.sqlite exists; the 2026-08-27 amendment's premise is false."
+}
+$tracked = & git ls-files "data/responses.sqlite" "data/_dryrun_responses.sqlite"
+if ($tracked) { Write-Error "extraction database is tracked: $tracked" }
 
 $mins = [math]::Round(((Get-Date) - $started).TotalMinutes, 1)
 Write-Host "`nPre-commit checks PASSED in $mins min." -ForegroundColor Green
