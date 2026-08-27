@@ -132,3 +132,50 @@ G4 Closed-book accuracy < 5% — else reframe the claim in the README. 5% repres
   §3.4: Adjudication will be drawn from a random sample of 50 model-gold *disagreements*, not a blind sample of 50 labels regardless of agreement.
   §5.3: The paired difference estimator requires a citation for why paired. [unverified: Dietterich, "Approximate Statistical Tests for Comparing Supervised Classification Learning Algorithms," Neural Computation 10(7), 1998 — confirm volume/pages via the MIT Press page before it goes in the README.]
 
+- [2026-08-27] **Scope change. Amended before any extraction call was made; no model
+  response, no p̂_d, no ρ̂ and no accuracy figure of any kind was visible.** This is the
+  load-bearing property of this amendment and it is verifiable: `data/responses.sqlite`
+  does not exist in this repository at this commit, and no `OPENROUTER_API_KEY` was ever
+  present in the environment. The only extraction-shaped numbers produced to date come
+  from `scripts/dryrun.py`, which fabricates model answers from a seeded RNG and writes
+  to `data/_dryrun_responses.sqlite`.
+
+  The A-vs-B model comparison defined in §1 and §5–7 is **not executed**. The project
+  retains two arms:
+
+  - **Arm A (primary, no model calls):** ESEF standard-tag coverage measured over a full
+    geography rather than the 20-issuer pilot. The estimand is the coverage rate itself,
+    per §2.2's six fields and §3.2's context-selection rules, which are unchanged. This
+    is `G1` evaluated at n≈149 (FI) or n≈1257 (Nordic) instead of n=20.
+  - **Arm B (secondary):** the closed-book contamination probe already specified in
+    §4.3–4.4, run on a single model family over a 30–50 issuer subsample. G4's threshold
+    (§8, closed-book accuracy < 5%) is unchanged and becomes Arm B's endpoint rather than
+    a viability gate on a comparison that no longer exists.
+
+  Consequences for the frozen text, recorded rather than edited:
+
+  1. §1's question ("does the tested model extract ... higher than the baseline model")
+     is **not answered by this project**. It is retained verbatim because §1–5 are
+     append-only. `reports/G3.md` records why it was declined.
+  2. §5.3–5.4's paired estimator, cluster bootstrap and ρ̂ are **not computed**. The
+     estimand has no B arm, so d_{i,f} is undefined. `src/power.py` and
+     `src/pilot_stats.py` remain in the repository, tested, as the design that was
+     specified and then declined; they are not invoked by any reported result.
+  3. §6.3 and §6.4 are **never filled in**. p̂_d and ρ̂ were not measured, so no corpus
+     size was ever derived. G3 is therefore **VOID, not FAIL** — see `reports/G3.md`.
+  4. §7's gate is **not exercised**. No PASS/FAIL verdict on (acc_B − acc_A) is claimed
+     anywhere in this repository.
+  5. **G2's meaning changes for Arm B and must not be read as unchanged.** Arm A makes no
+     model calls, so no document leaves the machine and G2 is inapplicable to it. Arm B
+     sends the redacted XHTML unchanged from the Phase 2 output, so G2's 20/20 PASS
+     carries over as-is for the pilot documents and must be re-run over whatever
+     subsample Arm B uses.
+  6. §9's second falsifier (exclusion rate > ~25% ⇒ estimand too narrow) now applies
+     directly to Arm A's headline, where it is the finding rather than a threat to it.
+
+  Reason for the change: measured, not projected. See `reports/G3.md` §2 for the token
+  and cost figures that forced it. In one line: after the deepest reduction that
+  preserves document semantics, the mean redacted document is ~1.33 M tokens, which
+  exceeds the 1,050,000-token context window of one of the two chosen model families, and
+  the projected corpus cost at the issuer counts §2.5 requires exceeds the project's
+  budget by roughly an order of magnitude.
