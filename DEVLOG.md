@@ -284,3 +284,149 @@ enforced by `test_nidmap_not_in_output`, not by the ignore rules.
   survive a copy-paste that the string itself does not.
 - `mypy --strict` passing says nothing about whether a constant holds the right value.
   Guards that assert on *values* — `len(IX_NS) == 35` — belong next to the type checks.
+
+## Phase 3 — Power, cost, and a horizon change
+
+Phase 3 was supposed to produce an extractor, a pilot, p̂_d, ρ̂, and a corpus size. It
+produced the statistics layer, four measurements, and a decision not to run the pilot.
+`src/extract.py` was never written. That is the phase's actual output and this section is
+the argument for it.
+
+### Milestone 11 — The statistics layer, and one wrong cell in the plan
+
+`src/power.py`, `src/normalise.py`, `src/pilot_stats.py` and `src/score.py` were written
+first because every one of them is fully determined by frozen text and needs no API
+access. 37 tests, `mypy --strict` clean.
+
+`test_power_reproduces_published_table` did its job on the first run. `PLAN.md` §2.5 has
+18 issuer cells and 6 pair counts; 17 and 5 reproduce exactly. The exception:
+
+| δ | p_d | formula | table |
+| --- | --- | --- | --- |
+| 0.05 | 0.06 | 185.9977 → **186** | 187 |
+
+Not worth much on its own — all three derived issuer counts are 47/62/78 either way — but
+it took a written test to find, and the test now carries the falsifier rather than the
+conclusion. **Connor (1987) was never supplied**, so the implementation follows the
+expression as rendered in the plan and nothing else. If a copy shows a continuity
+correction, the test is wrong and the table is right.
+
+Recovering the table's rounding took a second pass. `ceil` for pairs, `floor(x + 0.5)` for
+issuers. Python's `round()` fails on 362.5 → 363 under banker's rounding, which is exactly
+the kind of thing that looks like a formula error and isn't.
+
+Two guards went in that the plan does not ask for:
+
+- **`delta > p_d` raises.** In a paired 2×2, δ = p01 − p10 and p_d = p01 + p10, so
+  |δ| ≤ p_d identically. The published expression still returns a finite number when
+  δ > p_d, because only δ² enters under the radical. §2.5's falsifier watches the high end
+  (p̂_d > 0.20 ⇒ comparing noise); the low end kills the design just as dead and silently.
+- **ρ̂ is clamped at 0 before it enters DEFF.** A negative ANOVA ICC is a sampling
+  artifact. Passing it through gives DEFF < 1 and a required corpus *smaller* than the
+  i.i.d. requirement. The raw estimate is reported; only the power input is clamped.
+
+Also: `m = 6` is wrong for this corpus. G1 gave 112 gold cells over 20 issuers, so the
+realised mean is 5.6, and `issuers_required = n·DEFF/6` uses 6 in both the DEFF cluster
+size and the pairs-to-issuers divisor. At ρ=0.2 the correct m̄ costs 2.9% more issuers.
+`power.py` takes `m` as a parameter; the default is 6 only so the published table
+reproduces.
+
+### Milestone 12 — Four measurements, in the order that mattered
+
+No API key existed, so `scripts/dryrun.py` was written to exercise the whole chain
+offline: real gold from `corpus.sqlite`, fabricated answers with a known clustered
+discordance process, into a scratch database that is never `data/responses.sqlite`. It
+asserts the scorer recovers the injected p̂_d to 1e-9 and that the abstention and
+parse-error paths both fire. It also prints the reduction survival fraction, which is how
+the number below got measured at all — a side effect of the smoke test, not a separate
+step.
+
+**1. The model slugs are real.** `deepseek/deepseek-v4-flash-0731` (1,310,720 tokens) and
+`openai/gpt-5.6-luna` (1,050,000). Both were treated as unverifiable until the
+`/api/v1/models` endpoint said otherwise, which was correct procedure and cost one command.
+
+**2. The documents are enormous.** 513.6 MB across 20 files. Mean 25.7 MB, max 81.6 MB.
+The nid spans are innocent: 565,777 × ~33 B ≈ 0.93 MB/document, 3.6% of the mean.
+
+**3. Reduction is not enough.** Stripping `<head>`, `<style>`, `<script>` and base64 runs
+leaves survival 0.1815 — 4.66 MB/document, **~1.33 M tokens, above `gpt-5.6-luna`'s
+window.** Max ~2.5 M, above both. One document, one call is not executable. Projected cost
+at that size: $51.66 for FI, $435.81 for Nordic.
+
+**4. Real tables survive, so a projection would have worked.** An element and attribute
+census found 3,850 `table`, 34,329 `tr`, 142,728 `td` — the pdf2htmlEX positioned-`div`
+nightmare did not materialise. `class` (1,003,402) and `style` (399,616) are 1.40 M
+attributes carrying nothing once real table structure exists. Estimated post-projection
+~280 k tokens/document, $10.91 for FI.
+
+### Milestone 13 — A measurement command that lied, and how it was caught
+
+The census command also printed a "text-only" figure of 127.3 MB, computed with
+`itertext()` on the raw tree. `itertext()` walks `<style>` and `<head>`, so it counted CSS
+as prose. **The tell was that it exceeded the 93.2 MB post-reduction total** — a subset
+cannot be larger than its superset. Caught by comparing two numbers produced ten minutes
+apart, not by reading the code.
+
+Same shape as Milestone 9's `IX_NS` bug and worth stating as a rule: *a measurement is not
+trustworthy because the code that produced it looks right. It is trustworthy when it is
+consistent with another measurement taken a different way.* Every number in `reports/G3.md`
+that mattered — survival fraction, token counts, attribute counts — has a second number it
+has to agree with.
+
+### Milestone 14 — Horizon change: A-vs-B is dropped
+
+The projection layer would have fixed the cost and the context window. It was declined,
+and the reasoning is in `reports/G3.md` §3. The short form:
+
+1. It changes the estimand. Frozen §1 says XHTML. A whitespace-collapsed text projection
+   is a different task, and this would have been the second scope amendment made in
+   response to a cost number.
+2. **It hollows out G2 while leaving it reporting PASS.** G2b inspects element names,
+   attribute names, attribute values, `<head>` and `<style>`. A text projection has none of
+   those. G2b goes near-vacuous; only G2a survives. A reader seeing "G2 PASS 20/20" before
+   and after would conclude the redactor was doing equivalent work in both regimes. It
+   would not be. A vacuous assertion reporting PASS is worse than no assertion, because it
+   looks like evidence.
+3. Even at projection prices, Δ=0.03 needs 130–544 issuers, which needs Nordic or EU-27 —
+   and `CORPUS_SCOPE.md` already flags that expanding there breaks the shared-language
+   cluster property §5.2 uses to justify clustering on the issuer at all.
+
+What replaces it, per the `EVAL.md` amendment of 2026-08-27:
+
+- **Arm A (primary, zero API cost):** ESEF standard-tag coverage over FI (149) or Nordic
+  (1257) rather than the 20-issuer pilot. G1 at scale. The six fields, the context
+  selection rules and the exclusion codes are all unchanged and already implemented.
+- **Arm B (secondary, ~$5):** the closed-book contamination probe already written into
+  §4.3–4.4, one model family, 30–50 issuers. G4's 5% threshold becomes its endpoint.
+
+The finding was already in hand and had been since Milestone 5. **93.3% standard-tag
+coverage means 6.7% of a mandated machine-readable disclosure regime is not machine-readable
+for six IAS 1 aggregates**; 4 of 20 large Finnish issuers omit the revenue aggregate and 3
+of 20 omit total liabilities, the latter verified against KONE's own xBRL-JSON. That is an
+ESEF data-quality result. It needs no model, no key, no power calculation, and it does not
+expire when the next model ships.
+
+### What is kept, deliberately unused
+
+`src/power.py`, `src/pilot_stats.py`, `src/score.py` and `src/normalise.py` stay in the
+tree, tested and type-clean, and **nothing in this repository invokes them on real data**.
+They are the design that was specified and then declined, and `reports/G3.md` is the record
+of why. The non-inferiority construction — pass iff the lower 95% bound on (acc_B − acc_A)
+exceeds −Δ, so that under-powering *fails* the build instead of passing it — is the
+strongest methodological content the project produced, and deleting it to tidy the repo
+would delete the best thing in it. A pre-registration that stops a project is a better
+artifact than one that rationalises it.
+
+### What this phase adds to the takeaways
+
+- Milestone 5 was about state. Milestone 9 was about inference. This one is about
+  **cross-checking**: the only bug found in Phase 3 was found by two numbers disagreeing,
+  and the only thing that stopped an unaffordable pilot was measuring the corpus before
+  writing the client for it.
+- **The blocking instruction was right and it paid.** "Do not write the extractor against a
+  remembered model identifier" cost one command to satisfy. Refusing to write
+  `src/extract.py` until the documents had been measured is what surfaced the 1.33 M-token
+  problem *before* a budget existed to waste on it.
+- G3 is **VOID, not FAIL**. p̂_d and ρ̂ were never measured, so the gate had no inputs. The
+  distinction matters: FAIL would mean the corpus was too small, which was never
+  established.
