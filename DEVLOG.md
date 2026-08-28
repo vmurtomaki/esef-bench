@@ -430,3 +430,103 @@ artifact than one that rationalises it.
 - G3 is **VOID, not FAIL**. p̂_d and ρ̂ were never measured, so the gate had no inputs. The
   distinction matters: FAIL would mean the corpus was too small, which was never
   established.
+
+## Phase 4 — Arm A at frame scale
+
+148 FI issuers drawn, 147 indexed, 882 cells. **Pooled standard-tag coverage 93.9%, 95%
+cluster-bootstrap CI 91.8–95.7% over 147 issuer clusters.** The pilot's 93.3% sits inside
+the interval: n=20 was not a small-sample artifact. G5 PASS, G6 PASS at a 2.3% exclusion
+rate.
+
+### Milestone 15 — Three interface assumptions that only break at scale
+
+All three were invisible at n=20 and each was found by reading the `xbrl-filings-api` 1.0
+sdist rather than by running against 148 issuers and interpreting the wreckage.
+
+- **`download(files=["json"])` does not raise on a missing file.**
+  `download_specs_construct._get_filing_download_specs` logs a warning and returns `None`
+  when `json_url` is falsy; `download()` then completes normally with
+  `json_download_path` still `None`. Without a guard the row indexes the *string*
+  `"None"` as a path and fails later, in the classifier, far from the cause. One issuer
+  hit this: `7437004UOFZRIUWTUG97`, filing `...-2023-12-31-ESEF-FI-0`, no JSON conversion.
+  1 of 148 = 0.7%, well under G5's 10% VOID threshold.
+- **`get_filings` does not truncate.** `limit` defaults to `NO_LIMIT = 0` and
+  `options.max_page_size = 200`, so a 170-result country query pages internally. Had the
+  default been 100, the frame would have been silently short and every downstream count
+  wrong but self-consistent — the worst failure shape there is.
+- **json-only fetch changes what `filing.sha256` means.** No package bytes exist to hash,
+  and `check_corruption` only ever consults `package_sha256`, so the stored hash is the
+  JSON file's and nothing is verified against the server. Recorded in §11.11 rather than
+  left to be inferred from the code.
+
+### Milestone 16 — A gate that contradicted itself
+
+§7 required `COUNT(*) FROM filing == 148` exactly *and* tolerated up to 10% fetch
+failures. The two cannot both hold: one failure breaks the equality. Resolved before the
+run by splitting the frame into three recorded sets — drawn (`frame`), failed
+(`fetch_failure`), indexed (`filing`) — and restating the assertion as
+`|I| + |X| = |F|` with disjointness. The denominator is 6·|I|, which makes the rate
+**conditional on fetchability**; that conditioning is in COVERAGE.md's headline, not a
+footnote, and every failure is published by LEI so it can be audited rather than assumed
+ignorable.
+
+Same shape as Milestone 5's lesson about state: the assertion that would have fired here
+was one a human had to notice, and it was noticed by reading the two rules next to each
+other, not by running anything.
+
+### Milestone 17 — Purge-before-insert silently disarmed the content-hash pin
+
+§3.1 pins each filing by SHA-256. The pin lived in `filing.sha256`; Arm A's
+`purge_frame` empties `filing`; `assert_pinned_hash` then finds no row and returns
+successfully. The pin would have been vacuous across exactly the re-runs it exists to
+protect — passing, not failing. Pins moved to a `pin` table keyed (lei, filing_index)
+that the purge does not touch, with `test_pin_survives_purge` as the assertion.
+
+A *different* `filing_index` — a newly published year — is deliberately not a violation;
+it is indexed and shows up as a changed `fy_end`.
+
+### Milestone 18 — The freeze commit survived only because the reports embedded its sha
+
+After the frame ran, three successive `git reset --hard HEAD~1` left `master` at the
+Phase 3 commit and the Phase 4 freeze unreachable from any branch. `EVAL.md` §11 claims,
+as its load-bearing and deliberately checkable property, that it was frozen before any
+coverage number existed. With the commit orphaned, that claim looked unverifiable and the
+phase's own rule — "any amendment made after a coverage number is computed is worthless" —
+appeared to apply.
+
+What rescued it was that `coverage_stats.py` writes the `$evalSha` it was invoked with
+into the header of all three reports. `6b11d3b6c0e9addb3b0a2b7ae139334990ea193d` was still
+in the reflog, `git cat-file -t` confirmed it was a commit, and `git diff --stat` against
+it showed the working tree's `EVAL.md` byte-identical. Recovery was `git branch
+freeze-11 <sha>` and a fast-forward: no new sha, the citation in the reports still
+resolves.
+
+**Learned:** an artifact that records the identity of the thing that authorised it can
+survive the loss of that thing's normal index. Milestone 3's problem was the reverse — a
+tree sha written into its own tree cannot be self-consistent — and the resolution is the
+same principle from the other side: the pointer has to live in something outside what it
+points at, in *both* directions.
+
+### The premise behind clustering is not supported, and that is fine
+
+**ρ̂ = 0.1099**, not the near-unity §5.2 assumed from shared layout templates and tagging
+vendors. Coverage is mostly a field-level property: `revenue` and `liabilities` carry
+almost all the failures, across issuers, rather than whole issuers tagging badly. Hiab and
+Outokumpu failing both fields at n=20 was suggestive of vendor clustering and, at n=147,
+does not generalise.
+
+Clustering on the issuer remains correct — the CI is ~1.24× the i.i.d. width
+(DEFF = 1 + 5·0.11 = 1.55), and `test_cluster_bootstrap_widens_under_clustering` is what
+proves the resampling is over issuers and not cells. But §9's third falsifier does not
+fire, and the declined A-vs-B design's central worry, that ρ̂ → 1 would make any corpus
+useless, was unfounded for *this* estimand. It says nothing about the discordance
+indicator, which was never measured.
+
+### What this phase adds to the takeaways
+
+- Milestone 5 was state, 9 was inference, 14 was cross-checking. This one is
+  **reading the dependency instead of the README**: all three scale-only interface bugs
+  came out of the sdist in one session, before a single one of them could produce a
+  confusing failure at n=148.
+- The most valuable line in the whole phase is the sha in a report header, written for
+  provenance and cashed in as disaster recovery.

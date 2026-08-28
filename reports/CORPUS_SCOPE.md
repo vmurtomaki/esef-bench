@@ -6,6 +6,11 @@ Unit: distinct `Entity.identifier` (LEI) values, all financial years present in 
 repository, before financial-sector exclusion.
 
 *Note on EU-27: The union counts an issuer once per country it files in; cross-market filers inflate this slightly.*
+
+*Superseded for FI: this file is a 2026-08-26 snapshot. The Arm A frame was drawn on
+2026-08-27 and measured 170 raw FI entities, 22 blocklisted, 148 usable. `EVAL.md` §11.2
+is authoritative for the FI figures; the FI rows below are stale and the Nordic and EU-27
+unions still incorporate the older FI count.*
 *Note on Nordic: Expanding here breaks the shared-language cluster property (§5.2) by adding SV/NO/DA filings.*
 
 | Scope | Distinct LEIs |
