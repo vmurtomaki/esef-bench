@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -11,7 +10,6 @@ from lxml import etree
 
 from src.pilot_coverage import FIELDS
 from src.redact import (
-    DB_PATH,
     ESEF_HIDDEN_STYLE,
     IX_NS,
     NO_NID_LOCALNAMES,
@@ -76,16 +74,35 @@ def _write(tmp_path: Path, name: str, data: bytes) -> Path:
     return target
 
 
+# The 20 pilot issuers, from the data/packages directory names at the G1 commit.
+# Enumerated rather than globbed: a glob would silently absorb any future .xhtml
+# under data/packages and change what G2 asserts over, without failing.
+PILOT_LEIS: tuple[str, ...] = (
+    "2138001CNF45JP5XZK38", "2138007FRMWVPUDCMA45", "213800D9O7FUQDH83V62",
+    "213800EC6PW5VU4J9U64", "213800F2MJ5Z2TAQ1726", "213800SB6EOB8SSK9W63",
+    "48510000I3W254YEMG75", "52990007AXNSS4PNX352", "5299000J2N45DDNE4Y28",
+    "529900B52V1TUMW7FS54", "529900C4P88APHFZ5H47", "529900M13GM4VSTE6W80",
+    "5493000M6TVS2X0KWC97", "5493000SDCOXVGZDWK18", "5493002B0GOVF42KWX33",
+    "5493007050SJVMXN6L29", "5493009GY1X8GQ66AM14", "5493009YRUJJDCFF0R80",
+    "549300A0JPRWG1KI7U06", "549300EF0CDEQZBMA096",
+)
+PACKAGE_DIR = Path(__file__).resolve().parents[1] / "data" / "packages"
+
+
 def pilot_paths() -> list[Path]:
-    if not DB_PATH.exists():
-        return []
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute("SELECT xhtml_path FROM filing ORDER BY lei").fetchall()
-    finally:
-        conn.close()
-    return [Path(str(r["xhtml_path"])) for r in rows]
+    """The 20 pilot source documents, from disk rather than from `filing`.
+
+    Arm A purges `filing` and re-indexes it json-only (EVAL.md 11.11), so
+    `xhtml_path` is empty on every row and the pilot rows are gone. G2 is scoped
+    to the pilot documents (EVAL.md 11.12), which are named here rather than
+    discovered. Root-anchored so the suite does not depend on the working
+    directory. Returns [] when data/ is absent (gitignored); test_pilot_is_complete
+    is what turns that into a visible G2 VOID rather than a silent pass.
+    """
+    paths: list[Path] = []
+    for lei in PILOT_LEIS:
+        paths.extend(sorted((PACKAGE_DIR / lei).glob("*.xhtml")))
+    return paths
 
 
 PILOT = pilot_paths()

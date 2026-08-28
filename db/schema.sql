@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS cell (
 );
 
 CREATE INDEX IF NOT EXISTS ix_cell_classification ON cell(classification);
- CREATE INDEX IF NOT EXISTS ix_exclusion_reason ON exclusion(reason_code);
+CREATE INDEX IF NOT EXISTS ix_exclusion_reason ON exclusion(reason_code);
 
 -- Phase 4 / EVAL.md 11.3. The drawn frame, written before any download, so the
 -- denominator the pre-registration defines is a table and not a constant in a script.

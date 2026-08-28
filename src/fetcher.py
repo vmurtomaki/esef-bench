@@ -26,7 +26,7 @@ EU_COUNTRIES = (
     "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR",
     "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI",
     "SK",
- )
+)
 
 # Phase 4 / EVAL.md 11.2. Full FI frame, measured 2026-08-27: 170 raw entities, 22
 # blocklisted, intersection 22, so 148 usable. reports/CORPUS_SCOPE.md's 164/149 is
@@ -35,7 +35,7 @@ EU_COUNTRIES = (
 FRAME_COUNTRY = "FI"
 EXPECTED_FRAME_SIZE = 148
 
- # PLAN.md 6: banks and insurers are excluded wholesale. The API exposes no sector attribute,
+# PLAN.md 6: banks and insurers are excluded wholesale. The API exposes no sector attribute,
 # so this list is the only mechanism. Populate it before running the pilot.
 # Rule: Exclude credit institutions, insurers, and asset/fund managers.
 # Keep property owners and REIT-likes (e.g., Citycon, Kojamo, SATO, Tornator, Ovaro, Investors House).
