@@ -1,0 +1,9 @@
+Extract the consolidated IFRS group financial figures for the issuer "{issuer_name}" for the fiscal year ending {fy_end}.
+
+Return ONLY a JSON object with exactly these seven keys: "currency", "revenue", "profit_loss", "assets", "equity", "liabilities", "cash_and_cash_equivalents". Do not include any explanation or text outside the JSON object.
+
+"currency" must be the ISO 4217 code of the presentation currency, as a string, for example "EUR".
+
+Each of the six figure keys must be either a JSON string holding a bare base-unit decimal, for example "1500000.0", or JSON null. Do not use currency symbols, abbreviations, grouping separators, parentheses, or exponent notation.
+
+Output null for a figure only if you have no recollection of it. If you recall the figure approximately, output your best recollection rather than null.

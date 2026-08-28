@@ -312,3 +312,80 @@ the issuer lands in `fetch_failure` rather than indexing the string `"None"` as 
 ### 11.12 Not done here
 No model call, no API key, no `src/extract.py`. Arm B (§4.3–4.4, G4) is untouched by this
 section. G2 remains inapplicable to Arm A: no document leaves the machine.
+
+## 12. Arm B analysis plan — closed-book contamination probe
+Frozen 2026-08-28, before any frame-issuer call. Config probes and the rate probe used a
+throwaway prompt ("ok: true"), not this template or any frame issuer — §6's no-tuning-after-
+results rule is not implicated.
+
+### 12.1 Frame and stratification
+- 148 drawn, 147 indexed and called (294 calls; 588 with full replay).
+- 146 issuers have >=1 gold cell (743700AL68PUX6JMS644 has 0; see §10 amendment). Called anyway.
+- 828 scored cells, mean 5.6712 scorable cells/issuer (828/146).
+- Prominence: market cap (continuous), mapped via `scripts/lei_ticker.csv` (hand-verified,
+  tracked). Primary: cluster-bootstrap percentile CI on Kendall's tau, cell correctness vs
+  log10(marketCap), issuers resampled with replacement, B=10,000, seed=20260828, alpha=0.05.
+  NO_LISTED_EQUITY and DELISTED issuers excluded from the trend by construction, n and
+  accuracy reported separately. Secondary: tertile and decile tables, descriptive only.
+
+### 12.2 Model configuration
+- DeepSeek: request string `deepseek-v4-flash` (checkpoint DeepSeek-V4-Flash-0731, served
+  identity read per-response from `system_fingerprint`). `POST https://api.deepseek.com/chat/completions`,
+  Bearer auth. temperature=0, max_tokens=512, response_format={"type":"json_object"},
+  thinking={"type":"disabled"}. Confirmed zero reasoning tokens (completion_tokens_details
+  absent from response when thinking disabled).
+- Gemini: request string `gemini-3.7-flash` (served version `3.7-flash-08-2026`, read
+  per-response from `modelVersion`). `POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.7-flash:generateContent`,
+  x-goog-api-key header auth. generationConfig: temperature=0, candidateCount=1,
+  responseMimeType="application/json" (no responseSchema -- see §5.3), maxOutputTokens=512,
+  thinkingConfig={"thinkingBudget":0}. Confirmed zero thinking (thoughtsTokenCount absent;
+  no `thought` part in response). inputTokenLimit=1048576 (§5.4 re-verification, below).
+- JSON mechanism: generic (`json_object` / `responseMimeType` only, no schema on either
+  side), per §5.3 -- Gemini's `responseSchema` would structurally prevent malformed keys
+  that DeepSeek cannot be prevented from emitting, making parse_error rates incomparable.
+- Timeout: 95s (3x measured p99 latency of 13 calls, p99_ms=31381).
+- Retrieved 2026-08-28: DeepSeek off-peak $0.22/1M input (cache-miss), $0.007 cache-hit,
+  $0.66/1M output; peak (Mon-Fri 01:00-04:00, 06:00-10:00 UTC) doubles both. Gemini $0.75/1M
+  input, $3.75/1M output, introductory through 2026-12-31. Run scheduled for a Saturday or
+  Sunday UTC so DeepSeek pricing is single-band by construction.
+- Rate limits: 12/12 sequential Gemini calls succeeded, no 429s observed 2026-08-28; key
+  tier sufficient for 294-588 calls at this pace.
+
+### 12.3 Prompt and prompt_sha
+Template at `src/prompt_template.txt`, byte length 830, SHA-256
+4eb0b95ab9651a8e7f8f77c542ccd6e76809c16f80b01217b0cf3d78da72eb5e (UTF-8, no BOM, LF only,
+no trailing newline). Placeholders {issuer_name}, {fy_end} interpolated at call time;
+prompt_sha is computed on the uninterpolated file. `{issuer_name}` = `filing.name`.
+`{fy_end}` = `filing.fy_end` ISO 8601, except LEI 743700AL68PUX6JMS644 where it is replaced
+by 2022-12-31 (parsed from the filename) per the §10 amendment -- `filing.fy_end` for that
+LEI is 2031-01-01. No other frame member requires substitution (checked: 0 future-dated,
+0 pre-2019, 0 filename/fy_end disagreements among the other 146).
+
+### 12.4 Parsing
+- `currency` (7th key): applied to `unit` for all six extraction rows for that issuer.
+  Missing, null, or non-ISO-4217 currency -> parse_error on all six rows for that issuer.
+- Abstention: JSON null on a figure key -> is_abstention=1. "No recollection claimed",
+  not "declined to estimate" -- approximate recall is to be emitted, not withheld.
+- parse_error: missing key; non-null non-string value; string not matching a strict
+  base-unit decimal (src.normalise.parse_model_value), including "null"/"N/A"/exponent
+  notation.
+- API refusals/blocks (e.g. Gemini finishReason != STOP, empty candidates) recorded in a
+  separate `finish_reason` column, not conflated with abstention or parse_error.
+- Fixtures for test_provider_response_parsing: tests/fixtures/{deepseek,gemini}_response.json,
+  captured 2026-08-28 from the throwaway probe.
+
+### 12.5 Scoring
+- Primary: exact value match via src.normalise.value_correct (0.5*10^-decimals tolerance).
+  Reported pooled and stratified by `decimals`, since tolerance spans EUR 0.005-500,000
+  across the frame (documented 2026-08-28 from data/corpus.sqlite).
+- Secondary: relative-error concordance at 1% and 10%, computed only where |gold| >= EUR
+  1,000,000 (excludes 24/828 cells, 2.9%, concentrated in profit_loss and
+  cash_and_cash_equivalents); excluded count and per-field split reported.
+- Replay: full, all 147 issuers x 2 models (test_temperature_zero_replay).
+
+### 12.6 Re-verification of the open-book decline (§5.4)
+gemini-3.7-flash inputTokenLimit=1,048,576 (checked 2026-08-28), materially unchanged from
+the 1,050,000 figure in G3.md. The ~1.33M-token mean redacted document still exceeds both
+providers' windows; the ~2.5M max exceeds both by more. At current prices the open-book
+arm would cost ~$149 for Gemini alone over FI, against G3.md's $51.66 for two models at
+OpenRouter's superseded rates. The decline stands, for a stronger reason than when made.
