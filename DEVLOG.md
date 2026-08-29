@@ -651,3 +651,36 @@ The second-order point is that §12.5 pre-registered the replay *and* the
 relative-error secondary before any call, on the argument that the @decimals
 tolerance was finer than the process. Both were written as hedges. Both turned
 out to carry the finding.
+
+### The five lessons are one lesson at five scales
+
+Read as a sequence, the takeaways from Milestones 5, 9, 14, Phase 4 and Phase 5
+look like five separate hazards: stale state, wrong inference, uncrosschecked
+measurement, an unread dependency, an unreplayed call. They are the same hazard.
+
+In every case a claim looked supported and was not, and in every case the thing
+that settled it was **an independent second observation** — never more reasoning
+about the first one.
+
+| Phase | The claim that looked fine | What settled it |
+| --- | --- | --- |
+| M5 | "G1 passed at 92.5%" | reading `COUNT(*) FROM filing` and finding 21 |
+| M9 | three confident diagnoses of the redactor bug | printing the bytes at the failing offset |
+| M13/14 | a 127.3 MB "text-only" measurement | a second measurement it contradicted |
+| Phase 4 | the library README's description of `country` | the sdist's own source |
+| Phase 5 | a euro-exact revenue recall | calling the same prompt again |
+
+The corollary is uncomfortable and worth stating plainly: every one of those
+wrong claims survived scrutiny at the time it was made. Care is not the control.
+A second observation, taken by a different route, is the control — and the design
+should budget for one wherever a number is load-bearing, rather than reaching for
+one only after something looks wrong.
+
+That is also the argument for what this repository spends most of its lines on.
+`test_cluster_bootstrap_widens_under_clustering` exists so the resampling cannot
+silently resample the wrong unit. `test_power_reproduces_published_table` carries
+a falsifier rather than a conclusion. G2 splits into a byte-stream assertion and
+a projection assertion because one of them alone could pass vacuously. G7 states
+the 14% scope of its own strongest clause in the verdict line. None of these
+found a bug the day it was written. Each is a second route to a number that would
+otherwise rest on one.
