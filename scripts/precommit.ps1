@@ -38,6 +38,7 @@ $expected = [ordered]@{
     "reports/G3.md" = "\*\*VOID"
     "reports/G5.md" = "\*\*PASS\*\*"
     "reports/G6.md" = "\*\*(PASS|FAIL)\*\*"
+    "reports/G7.md" = "\*\*PASS\*\*"
 }
 foreach ($r in $expected.Keys) {
     if (-not (Test-Path $r)) { Write-Error "$r is missing." }
@@ -103,12 +104,17 @@ try {
     Remove-Item $tmpPy -ErrorAction SilentlyContinue
 }
 
-Write-Host "=== 9. No extraction results exist ===" -ForegroundColor Cyan
-# EVAL.md 10 (2026-08-27) asserts the scope change was made before any model
-# response was visible, and offers exactly this as the verifiable test. If the
-# file appears, the assertion is false and the amendment is void.
-if (Test-Path "data/responses.sqlite") {
-    Write-Error "data/responses.sqlite exists; the 2026-08-27 amendment's premise is false."
+Write-Host "=== 9. Extraction database is untracked ===" -ForegroundColor Cyan
+# The absence check that stood here is retired by EVAL.md 12: Arm B creates
+# data/responses.sqlite by design. It was never a check on history -- data/ is
+# gitignored, so absence from every commit is unfalsifiable -- only on the
+# working tree at the moment it ran. EVAL.md 12 records the last commit at
+# which it passed.
+# -Raw so the phrase matches across a line break; \s+ rather than a literal space
+# for the same reason. A guard that fails on reflow is a guard that gets deleted.
+$evalText = Get-Content EVAL.md -Raw -Encoding UTF8
+if ($evalText -notmatch 'retires\s+the\s+responses\.sqlite\s+absence\s+check') {
+    Write-Error "EVAL.md 12 does not record the retirement of the step 9 absence check."
 }
 $tracked = & git ls-files "data/responses.sqlite" "data/_dryrun_responses.sqlite"
 if ($tracked) { Write-Error "extraction database is tracked: $tracked" }

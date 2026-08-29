@@ -530,3 +530,124 @@ indicator, which was never measured.
   confusing failure at n=148.
 - The most valuable line in the whole phase is the sha in a report header, written for
   provenance and cashed in as disaster recovery.
+
+## Phase 5 — Arm B, the closed-book contamination probe
+
+294 calls plus a 147-issuer replay, $0.30, G7 PASS over 789 request bodies.
+**Gemini: 0.5% exact match, 43.6% of cells within 10% of gold. DeepSeek: 0.0%
+and 17.0%.** The pre-registered exact-match endpoint reports near-zero for both
+models while one of them reproduces two-fifths of a European issuer's balance
+sheet to within a tenth. That gap is the finding, and the secondary that
+revealed it was pre-registered in §12.5 before the first call precisely because
+the @decimals tolerance was expected to be too fine.
+
+### Milestone 19 — Five blockers, four resolved by reading vendor docs
+
+The phase opened blocked on six items. One (prominence stratification) was
+supplied; four resolved from vendor documentation in one session; one — the
+prompt text and field keys — only the user had. The pattern from Milestone 1
+repeated: "ask for the spec" was right in spirit, but reading the vendor's own
+reference is strictly better than asking someone to paste it.
+
+Two recollections were wrong in ways that mattered. `deepseek-v4-flash-0731` is
+a *model version* label, not an API model string, and would have 400'd every
+call. `thinkingBudget: 0` does not disable thinking on Gemini 3 Flash — the
+documentation states full thinking-off is unsupported and `low` is the floor.
+
+### Milestone 20 — A config probe that proved the wrong thing
+
+The 2026-08-28 probe returned zero reasoning tokens and I froze `thinkingBudget:
+0` into §12.2 on that basis. The probe's prompt was `Return the JSON object
+{"ok": true}`. Dynamic thinking spends nothing on a trivial task, so the probe
+established that the model *can* not think, not that it *would not* on the real
+prompt. The `--limit 10` smoke run raised ReasoningNotDisabledError on call ~5.
+
+The guard existed because §12.2 pinned reasoning to zero and I wanted the pin
+asserted rather than assumed. It caught a defect in the pin itself.
+
+**Learned:** a probe is only evidence about inputs of the same difficulty as the
+ones it stands in for.
+
+### Milestone 21 — Replay killed three claims I had already written down
+
+The strongest-looking early results were single-call artifacts. All three died
+to a second call:
+
+| Claim, from one call | After replay |
+| --- | --- |
+| Gemini recalls Ahlstrom-Munksjö revenue exactly | 4 calls: 0.00%, 13.1%, 2.35%, 2.46% error; profit_loss went 0.53%, 112%, 0.95%, 218% |
+| DeepSeek abstains on post-cutoff corporate entities (Hiab, Kalmar, Anora) | 15.7% abstain-flip on FY2025; the pattern is substantially noise |
+| Both models abstain on the same issuers | They do not; only Gemini's abstention is stable |
+
+Measured disagreement at temperature 0, identical (provider, model, prompt_sha,
+lei): **Gemini 37/146 (25.3%), DeepSeek 63/147 (42.9%)**. Decomposed, the number
+splits four ways rather than one:
+
+| | n | abstain-flip | value-differs | always-abstained |
+| --- | --- | --- | --- | --- |
+| gemini FY2025+ | 107 | 0.0% | 0.0% | 107 |
+| gemini pre-FY2025 | 39 | 2.6% | 94.9% | 1 |
+| deepseek FY2025+ | 108 | 15.7% | 39.8% | 18 |
+| deepseek pre-FY2025 | 39 | 2.6% | 48.7% | 3 |
+
+Format-only disagreement is 1 cell in 293. Everything else is a substantively
+different number.
+
+Gemini's FY2025 column is the one result the replay *strengthened*: 107 of 107
+issuers, 214 calls, zero variation. A step function at the training boundary,
+with Componenta Oyj (FY2024) the most recent filing it will answer.
+
+### Milestone 22 — Arm B found three defects in Arm A's corpus
+
+None was detectable by Arm A, because Arm A never used `filing.name` or
+`filing.fy_end` as anything but a label.
+
+- **Digitalist Group, `fy_end = 2031-01-01`.** Three facts in the filing itself
+  carry a period ending 2031-01-02, so `last_end_date` reported it faithfully;
+  the true end is 2022-12-31. All 5 EXCL_PERIOD_MISSING cells in COVERAGE.md are
+  this one issuer. Arm A was **not** re-run: the correction moves coverage from
+  93.9% to ~94.4%, inside the published interval, and re-drawing a frame after a
+  number is visible is Milestone 5 Problem 1.
+- **Three LEIs whose registry name is a different organisation than the filer.**
+  Business Entity Data B.V. carries Fortum's FY2020 report; Patentti- ja
+  Rekisterihallitus carries Wulff's; a German publishing KG carries Anora's. In
+  all three the filing's `entity` aspect matches its own LEI, so the filing is
+  correctly attributed and GLEIF's name is wrong. Consequence for Arm A: Fortum,
+  Wulff and Anora each appear twice in the 148-issuer frame.
+- **A taxonomy-host heuristic flagged 50 issuers and 45 were benign.** The
+  heuristic found the cases; it could not be the criterion. The criterion is the
+  confirmed identity mismatch, and the list is closed at three.
+
+### Milestone 23 — The billing check that §7 mandates, and what it found
+
+| | Console | response_cache | Δ |
+| --- | --- | --- | --- |
+| Gemini requests | 479 | 455 | +24 |
+| Gemini 503s | 117 | 107 | +10 |
+| DeepSeek requests | 337 | 334 | +3 |
+| DeepSeek cost | $0.02 | $0.0311 recorded / $0.0260 cache-aware | — |
+
+**24 Gemini requests reached Google and were never persisted** — 5% of that
+provider's traffic, the exact failure mode §7 names. And `cost_usd` overstates
+DeepSeek by ~20% because it charges all input at the cache-miss rate; 24,192 of
+72,426 input tokens were prefix-cache hits at a rate 31× lower, which is
+expected when 147 prompts share an identical 800-byte template prefix.
+
+Neither is load-bearing. Both are invisible without the check.
+
+### What this phase adds to the takeaways
+
+Milestone 5 was **state**, 9 was **inference**, 14 was **cross-checking**, Phase
+4 was **reading the dependency**. This phase is **replay**.
+
+Every substantive claim I made from a single model call was wrong, and each one
+survived scrutiny at the time — the euro-exact revenue match looked like
+verbatim recall, and the abstention pattern looked mechanistic. Both died to one
+repeat call. The generalisation past this project: a closed-book benchmark that
+reports single-call accuracy is reporting a draw, not a rate, and the practice
+of reporting it is near-universal.
+
+The second-order point is that §12.5 pre-registered the replay *and* the
+relative-error secondary before any call, on the argument that the @decimals
+tolerance was finer than the process. Both were written as hedges. Both turned
+out to carry the finding.

@@ -180,6 +180,162 @@ G4 Closed-book accuracy < 5% — else reframe the claim in the README. 5% repres
   the projected corpus cost at the issuer counts §2.5 requires exceeds the project's
   budget by roughly an order of magnitude.
 
+[2026-08-29] Amended before any scored result. During a --limit 10 smoke run,
+gemini-3.7-flash returned 151 reasoning tokens despite thinkingConfig
+{"thinkingBudget": 0}, and the ReasoningNotDisabledError guard stopped the run.
+Gemini API documentation (retrieved 2026-08-29) states Gemini 3 Flash models do
+not support full thinking-off; thinkingLevel "minimal" is an error on 3.7 Flash,
+"low" is the floor, and thinkingBudget is accepted only for backwards
+compatibility and is not honoured as a hard disable on Gemini 3. The 2026-08-28
+config probe returned zero thoughts because its prompt ("return {"ok": true}")
+is trivial and dynamic thinking spent nothing on it; that was not evidence about
+the frozen prompt.
+
+12.2 is corrected: Gemini uses thinkingConfig {"thinkingLevel": "low"}, DeepSeek
+uses thinking {"type": "disabled"}. Each provider is pinned to the minimum
+reasoning its API permits. This is not symmetric and cannot be made symmetric.
+
+Consequence, to be stated in CLOSED_BOOK.md: one model reasons before answering
+and the other does not. Per-model accuracy, abstention and parse_error rates are
+therefore not cleanly attributable to memorisation alone, and the two models are
+not a controlled comparison on the reasoning axis. This is EVAL.md 5.3's
+concern applied to reasoning rather than JSON schema. Arm B's endpoint is the
+pooled and prominence-stratified rate, not a model-vs-model contrast, so no
+reported quantity depends on the two being matched -- but any reader inclined to
+compare the two columns must be told.
+
+reasoning_tokens is recorded per row rather than asserted to zero. The guard is
+changed from raising to reporting; thoughtsTokenCount distribution is reported in
+CLOSED_BOOK.md. Cost is the sum of output and thinking tokens (Gemini docs), so
+cost_usd must charge thoughtsTokenCount at the output rate.
+
+The 10-issuer smoke run under the incorrect config is discarded;
+data/responses.sqlite is deleted. No accuracy figure was computed from it.
+
+- [2026-08-29] Amended before any Arm B accuracy figure was computed. Five findings
+  from the smoke and full runs, none of which changes the treatment for any issuer
+  already called.
+
+  **12.2 corrected — Gemini thinking cannot be disabled.** A --limit 10 smoke run
+  raised ReasoningNotDisabledError: gemini-3.7-flash returned 151 reasoning tokens
+  under thinkingConfig {"thinkingBudget": 0}. Gemini API documentation (retrieved
+  2026-08-29) states Gemini 3 Flash does not support full thinking-off, thinkingLevel
+  "minimal" errors on 3.7 Flash, "low" is the floor, and thinkingBudget is accepted
+  only for backwards compatibility. The 2026-08-28 config probe returned zero thoughts
+  because its prompt was trivial; that was not evidence about the frozen prompt.
+  Corrected: Gemini thinkingConfig {"thinkingLevel": "low"}, DeepSeek thinking
+  {"type": "disabled"}. Each provider sits at the minimum its API permits. This is
+  not symmetric and cannot be made symmetric. CLOSED_BOOK.md must state that one
+  model reasons before answering and the other does not, so per-model abstention and
+  parse_error rates are not cleanly attributable to memorisation alone -- EVAL.md 5.3
+  applied to the reasoning axis. reasoning_tokens is recorded per row and charged at
+  the output rate; the guard raises for DeepSeek only. The 10-issuer run under the
+  incorrect config was discarded before any figure was computed.
+
+  **12.2 timeout re-based.** The frozen 95 s came from 13 calls with p99 31,381 ms.
+  Over 22 calls including two transient 503s, p99 is 59,000 ms and 3x p99 is 177 s.
+  The timeout is amended to 177 s. The multiplier rule is unchanged; only its input
+  moved. 65 of 251 Gemini requests returned non-200 (26%), all but one recovered on
+  retry; billing reconciliation against Google's console must use 251 requests, not
+  186 successes or 147 issuers, and must establish whether non-200 attempts were
+  billed for ingress -- cost_usd is 0.0 on those rows.
+
+  **12.4 -- MAX_TOKENS truncation is a parse_error and its cause is ours.** Two of
+  186 Gemini calls (1.1%) truncated: reasoning consumed 496 and 492 of the shared
+  512-token maxOutputTokens allocation, leaving 12 and 13 tokens of output. Both cut
+  off mid-object after the currency key and produced six uniform invalid-JSON
+  parse_errors with no partial value leaking into any cell. Reported as-is. The cap
+  was frozen before the reasoning floor was known; raising it now would change a
+  frozen generation parameter after results were visible, for 12 cells.
+
+  **12.1 -- three exclusion classes, enumerated before scoring.**
+  (a) *Pipeline dropout.* One call never returned a parseable response after
+      exhausting retries: 743700GB29FXC0VXF414 (SRV Yhtioe) on Gemini. Its 6 cells
+      are Unattempted, not Abstained and not parse_error, and are excluded from the
+      extraction denominator. Filing-level pipeline availability is reported
+      separately per provider: Gemini 146/147, DeepSeek 147/147. Dropping API
+      failures from the denominator without reporting availability separately would
+      introduce survivorship bias, since a provider failing on hard inputs would have
+      those inputs silently removed.
+  (b) *Registry-name defect.* Three LEIs carry a filing whose gold belongs to a
+      different legal organisation than the name the LEI registry returns, so the
+      prompt never named the entity whose figures are the gold. Confirmed by
+      inspecting each filing's extension-taxonomy namespace and its reported figures;
+      in all three the filing's `entity` aspect matches its own LEI, so the filing is
+      correctly attributed and the registry name is wrong.
+        5299000J2N45DDNE4Y28  registry: a German publishing KG; filer: Anora Group
+        743700OO8O2N3TQKJC81  registry: Patentti- ja Rekisterihallitus; filer: Wulff
+        EVK05KS7XY1DEII3R011  registry: Business Entity Data B.V.; filer: Fortum
+      Calls remain in response_cache; 18 cells per provider are removed from scoring.
+      This is a defect in the treatment variable, not a result. A taxonomy-host
+      heuristic flagged 50 issuers and 45 were benign, so the heuristic is not the
+      criterion; the criterion is the confirmed identity mismatch, and the list is
+      closed at these three. Consequence for Arm A: Anora, Wulff and Fortum each
+      appear twice in the frame, once under their own LEI and once under a
+      mis-registered one, so EXPECTED_FRAME_SIZE = 148 counts three issuers twice.
+  (c) *No gold.* Cells classified EXCLUDED or NOT_STANDARD_TAG by Arm A have no gold
+      value and are absent from the matrix, not scored zero (src/score.py). Unchanged
+      from Arm A.
+  Scored denominators: DeepSeek 144 issuers / 864 cells, Gemini 143 / 858, total 1722.
+
+  **12.5 -- non-determinism at temperature 0 is material and the interval must
+  absorb it.** Every issuer was called at least twice under identical (provider,
+  model, prompt_sha, lei). Disagreement, decomposed:
+
+  | provider | stratum | n | abstain-flip | value-differs | always-abstained |
+  | --- | --- | --- | --- | --- | --- |
+  | gemini | FY2025+ | 107 | 0 (0.0%) | 0 (0.0%) | 107 |
+  | gemini | pre-FY2025 | 39 | 1 (2.6%) | 37 (94.9%) | 1 |
+  | deepseek | FY2025+ | 108 | 17 (15.7%) | 43 (39.8%) | 18 |
+  | deepseek | pre-FY2025 | 39 | 1 (2.6%) | 19 (48.7%) | 3 |
+
+  Any-axis disagreement over the whole frame: gemini 37/146 (25.3%), deepseek
+  63/147 (42.9%). Gemini's 37 are entirely pre-FY2025 value differences; none
+  comes from its 107 FY2025 issuers, which are deterministic across 214 calls.
+  Format-only disagreement is 1 cell in 293; every other disagreement is a
+  substantively different number. Consequences, all pre-registered here:
+  1. No single-call figure is reported as a point estimate anywhere. Every accuracy
+     quantity is computed over the repeat calls.
+  2. The interval is a nested bootstrap: resample issuers with replacement, then draw
+     one call uniformly per resampled issuer. B=10,000, seed 20260829, alpha=0.05.
+     The issuer-only cluster bootstrap of 11.5 does not capture call-level variance
+     and would understate.
+  3. Accuracy is reported per field, not only pooled. The exact-match tolerance spans
+     EUR 0.005 to EUR 500,000 across the frame and the fields differ in recallability;
+     a pooled figure averages heterogeneous quantities.
+  4. The exact-match rate is reported and explicitly not interpreted as evidence of
+     absence of contamination. At 94.9% call-level value instability for Gemini's
+     answered stratum, an exact-match instrument at @decimals tolerance is finer than
+     the process it measures. The relative-error bands at 1% and 10% carry the signal.
+  5. DeepSeek's abstention rate is reported with its instability stated. At 15.7%
+     abstain-flip on FY2025, no issuer-level reading of which issuers it abstains on
+     is supportable. A post-hoc hypothesis formed at n=30 -- that DeepSeek abstained
+     on post-cutoff corporate entities (Hiab, Kalmar, Anora) -- is falsified by the
+     full-frame replay and is recorded here as falsified rather than dropped.
+
+  **12.1 -- fiscal year enters the analysis; the market-cap trend is bounded.**
+  Gemini abstains on 107/107 FY2025 issuers deterministically across 214 calls, and
+  on 1/39 pre-FY2025 issuers. Componenta Oyj (FY2024) is the most recent filing both
+  models answer. The frame is 107/147 FY2025, so for Gemini the market-cap trend is
+  estimable only on the ~40 pre-FY2025 issuers -- which are also, by construction,
+  the delisted ones lacking a current market cap, since an issuer that stopped filing
+  stopped trading. Filing year and market cap are confounded through delisting and
+  the confound runs the same direction in both.
+  Therefore: the year-stratified answer and accuracy rate per model becomes a
+  reported primary, measured from filing.fy_end with no ticker mapping required. The
+  market-cap trend of 12.1 is retained as pre-registered, restricted to pre-FY2025
+  issuers, and reported as underpowered with the confound named. It is not deleted:
+  deleting a pre-registered analysis after seeing it fail is worse than reporting the
+  failure. NO_LISTED_EQUITY and DELISTED remain named strata rather than missing data.
+
+  **Retirement of the precommit absence check.**
+  This amendment retires the responses.sqlite absence check in precommit step 9.
+  Arm B creates data/responses.sqlite by design. The check was never a check on history -- data/ is
+  gitignored, so the file's absence from every commit is unfalsifiable -- only on the
+  working tree at the moment it ran. What survives the 2026-08-27 amendment is that
+  reports/G3.md and reports/COVERAGE.md carry the freeze sha and no accuracy figure.
+  Last commit at which the check passed: f6b6a6ea4f325b46a92d2f1f7c755f859c7517af.
+  
 ## 11. Arm A analysis plan — a single proportion under clustering
 
 Written and frozen 2026-08-27, **before any scaled coverage number existed**. The

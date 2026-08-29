@@ -4,5 +4,8 @@
 .pytest_cache/
 .venv/
 data/
+*.db
+*.sqlite
+!db/schema.sql
 scripts/llm_context.txt
 fetcher_stderr.log
