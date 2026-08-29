@@ -34,7 +34,7 @@ function ShouldIncludeContent($File) {
 function Get-Tree($CurrentDir, $Indent) {
     # Directories to completely ignore (won't show in tree, files won't be read)
     $ExcludeDirs = @(
-        '.git', '.venv', '__pycache__', '.terraform', '.ruff_cache', '.mypy_cache', '.pytest_cache'
+        '.git', '.venv', '__pycache__', '.terraform', '.ruff_cache', '.mypy_cache', '.pytest_cache', 'packages'
     )
 
     $Dirs = Get-ChildItem -Path $CurrentDir.FullName -Directory | 
