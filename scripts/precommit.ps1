@@ -119,5 +119,49 @@ if ($evalText -notmatch 'retires\s+the\s+responses\.sqlite\s+absence\s+check') {
 $tracked = & git ls-files "data/responses.sqlite" "data/_dryrun_responses.sqlite"
 if ($tracked) { Write-Error "extraction database is tracked: $tracked" }
 
+Write-Host "=== 10. Write-up numbers trace to generated reports ===" -ForegroundColor Cyan
+# Every numeric claim in README.md and METHODS.md must appear verbatim in a generated
+# report or in DEVLOG.md. Milestone 5, Problem 4: a fabricated "91.6% (110/120)" nearly
+# shipped and was caught only because the tables above it disagreed. This is the check
+# that would have caught it without a human noticing.
+#
+# Fenced code blocks and inline code spans are excluded: they carry commands, paths and
+# identifiers (a CELEX number, a taxonomy namespace), not claims. Substring matching is
+# deliberate -- a short token like "5" passes trivially, and the check has teeth exactly
+# where it matters, on percentages, counts and money.
+$corpus = (Get-ChildItem reports/*.md | ForEach-Object {
+    Get-Content $_.FullName -Raw -Encoding UTF8
+}) -join "`n"
+$corpus += "`n" + (Get-Content DEVLOG.md -Raw -Encoding UTF8)
+
+$untraceable = @()
+foreach ($doc in @("README.md", "METHODS.md")) {
+    if (-not (Test-Path $doc)) { Write-Error "$doc is missing." }
+    $text = Get-Content $doc -Raw -Encoding UTF8
+    $text = [regex]::Replace($text, '(?s)```.*?```', ' ')
+    $text = [regex]::Replace($text, '`[^`]*`', ' ')
+    # Section references and hyphenated algorithm names are identifiers, not claims,
+    # for the same reason file paths in code spans are.
+    $text = [regex]::Replace($text, '\u00a7\s*\d+(\.\d+)*', ' ')
+    $text = [regex]::Replace($text, 'SHA-256', ' ')
+    # Thousands separators must be followed by three digits. `[\d,]*` accepted a
+    # trailing comma, so "120, 93.3%" yielded the token "120," -- absent from every
+    # report by construction, and flagged as untraceable.
+    # Two forms, separated first so "10,000" is not split into "10" and "000":
+    # digits with anchored thousands separators, or a bare run of digits. The
+    # earlier `[\d,]*` matched a trailing comma ("120," from "120, 93.3%"), and
+    # dropping the alternation entirely splits "20260827" into three fragments
+    # that pass vacuously against any corpus containing a date.
+    foreach ($m in [regex]::Matches($text, '\d{1,3}(?:,\d{3})+(?:\.\d+)?%?|\d+(?:\.\d+)?%?')) {
+        if (-not $corpus.Contains($m.Value)) {
+            $untraceable += "$doc : $($m.Value)"
+        }
+    }
+}
+if ($untraceable) {
+    $list = ($untraceable | Select-Object -Unique) -join '; '
+    Write-Error "numeric strings absent from reports/ and DEVLOG.md: $list"
+}
+
 $mins = [math]::Round(((Get-Date) - $started).TotalMinutes, 1)
 Write-Host "`nPre-commit checks PASSED in $mins min." -ForegroundColor Green

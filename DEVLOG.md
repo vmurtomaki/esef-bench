@@ -684,3 +684,91 @@ a projection assertion because one of them alone could pass vacuously. G7 states
 the 14% scope of its own strongest clause in the verdict line. None of these
 found a bug the day it was written. Each is a second route to a number that would
 otherwise rest on one.
+
+## Phase 6 — Write-up, and a guard that was wrong three times
+
+`README.md` and `METHODS.md`, plus `precommit.ps1` stage 10: every numeric string
+in both documents must appear verbatim in `reports/*.md` or in this file. Milestone
+5, Problem 4 is the reason it exists — a fabricated "91.6% (110/120)" nearly
+shipped and was caught only because the generated tables above it disagreed.
+
+### Milestone 24 — Four claims in the old README that did not trace
+
+Removed or corrected before the stage was written, by reading rather than by
+grepping:
+
+- **"225 tests"** appeared in no report and no script. It is true — pytest prints
+  it — but nothing generated carries it, so it is out. The stage would have caught
+  this one.
+- **"no reported result invokes them on real data"**, said of `src/power.py`,
+  `src/pilot_stats.py`, `src/score.py` and `src/normalise.py`, was false for two of
+  the four. `coverage_stats.py` imports `icc_oneway` and it produces the ρ̂ in
+  `COVERAGE.md`; `closed_book.py` imports `value_correct` and it produces every
+  exact-match figure in `CLOSED_BOOK.md`. Only `power.py` is wholly uninvoked. The
+  repository map now states the status per file. A block claim was easier to write
+  and was wrong about half its subjects.
+- **"~76%"** for DeepSeek's post-cutoff answer rate was in no report. Replaced by
+  the reported abstention rate, 24.3%.
+- **"€0.005"** where `CLOSED_BOOK.md` writes `EUR 0.005`. Verbatim matching does not
+  care what the reader prefers.
+
+Two of these four are the kind a string check finds. Two are not: a false claim
+about which modules are dead code contains no numbers at all. The stage is a floor,
+not a ceiling, and the map entry for `pilot_stats.py` is deliberately awkward —
+"PARTLY DECLINED", split by function — because the tidy version was the false one.
+
+### Milestone 25 — The stage failed open, twice, before it worked
+
+First run flagged six tokens. Five were not claims: `256` from "SHA-256", `97.5`
+from a percentile pair, and three section references (`11`, `12.3`, `9.1`). The
+sixth was `120`, from "(112 of 120, 93.3%)" — and `120` is in `reports/G1.md` and
+in this file half a dozen times, so the guard was accusing the corpus of not
+containing something it plainly contained.
+
+Two candidate causes: the corpus was not being assembled, or the token was not
+being extracted as written. The discriminating observation was three lines —
+print `$corpus.Length`, the file count, and `.Contains('120')` — and it returned
+65,403 / 9 / True. Corpus fine; extraction wrong. `\d[\d,]*` is happy to end on a
+comma, so the token was `120,`, which is absent from every report by construction.
+
+The fix anchored the separator to three digits, `\d{1,3}(?:,\d{3})*`, and
+introduced a worse bug in the same line: that pattern cannot match an unseparated
+run longer than three digits, so the bootstrap seed `20260827` splits into `202`,
+`608` and `27`, each of which occurs somewhere in 65 kB of reports containing
+dates. It would have passed forever without ever comparing the seed to anything.
+Resolved with an explicit alternation, separated form first.
+
+### Milestone 26 — Three tripwires, because a guard that never fired is not known to fire
+
+The stage had by then produced one false positive and zero true positives. Rather
+than trust it, three fabricated figures were inserted into `METHODS.md` in turn
+and the suite re-run:
+
+| Inserted | Branch under test | Result |
+| --- | --- | --- |
+| `99.7%` | bare decimal | named |
+| `1,234,567` | anchored separator | named |
+| `88888888` | long unseparated run | named |
+
+The third is the one that mattered: it is the case the second regex silently
+broke, and it is not exercised by any real number in either document. A clean run
+with all three removed confirmed the stage goes quiet on a tree it had failed.
+
+Cost: four full suite runs at ~11.5 minutes each, because stage 10 sits behind
+mypy and pytest. Milestone 10's argument — cheap structural guards first — applies
+and was not acted on.
+
+### What this phase adds to the takeaways
+
+The same lesson at a sixth scale, and this time the thing that looked supported
+and was not was **the guard itself**. `120` flagged because the check was broken,
+not because the document was; the corrected check then passed on a number it was
+no longer capable of examining. Both were settled the same way as everything in
+the table above — an independent second observation, never more reasoning about
+the first.
+
+The uncomfortable corollary, stated in that table's own terms: a check that has
+only ever passed is indistinguishable from a check that cannot fail. Three of the
+guards listed at the end of Phase 5 have still never fired in anger. That is the
+argument for aiming a deliberate falsifier at each of them once, which this phase
+did for stage 10 and has not done for the others.
