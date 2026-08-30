@@ -89,6 +89,7 @@ class Gold:
     value: float
     unit: str
     decimals: int | None
+    lexical: str  # value as written in fact_pilot; float(value) is lossy at decimals >= 1
 
 
 @dataclass(frozen=True)
@@ -100,7 +101,8 @@ class Cell:
     correct: bool
     abstained: bool
     parse_error: bool
-    relative: float | None  # None when gold is below the floor or no value parsed
+    relative: float | None  # None when no value parsed, or gold below the floor
+    gold_eligible: bool  # |gold| >= RELATIVE_FLOOR_EUR; separates the two None states
 
 
 @dataclass(frozen=True)
@@ -118,6 +120,7 @@ def load_gold(conn: sqlite3.Connection) -> dict[tuple[str, str], Gold]:
             value=float(str(r["value"])),
             unit=str(r["unit"]),
             decimals=None if r["decimals"] is None else int(r["decimals"]),
+            lexical=str(r["value"]),
         )
         for r in conn.execute(
             "SELECT lei, field, value, unit, decimals FROM fact_pilot"
@@ -157,17 +160,18 @@ def score_calls(
                 continue  # no gold: absent from the matrix, not scored zero
             g = gold[key]
             correct, _ = value_correct(
-                None if abstained else value, unit, str(g.value), g.unit, g.decimals
+                None if abstained else value, unit, g.lexical, g.unit, g.decimals
             )
+            gold_eligible = abs(g.value) >= RELATIVE_FLOOR_EUR
             relative: float | None = None
-            if value is not None and abs(g.value) >= RELATIVE_FLOOR_EUR:
+            if value is not None and gold_eligible:
                 try:
                     relative = abs(float(value) - g.value) / abs(g.value)
                 except ValueError:
                     relative = None
             out.append(
                 Cell(provider, lei, call, field, correct, bool(abstained),
-                     err is not None, relative)
+                     err is not None, relative, gold_eligible)
             )
     return out
 
@@ -195,7 +199,11 @@ def nested_bootstrap(
         if predicate == "parse_error":
             return c.parse_error
         if predicate == "relative":
-            return None if c.relative is None else c.relative <= float(band or 0.0)
+            # Ineligible gold leaves the denominator. An abstention or an
+            # unparseable value does not: it is a miss, as it is for `correct`.
+            if not c.gold_eligible:
+                return None
+            return False if c.relative is None else c.relative <= float(band or 0.0)
         msg = f"unknown predicate {predicate}"
         raise ValueError(msg)
 
@@ -469,6 +477,9 @@ def closed_book_report(
         f"Computed only where |gold| ≥ EUR {RELATIVE_FLOOR_EUR:,.0f}; relative error",
         "diverges as gold approaches zero and `profit_loss` sits near zero for several",
         "issuers in this frame.",
+        "",
+        "The denominator is every eligible cell, not every answered one: an abstention",
+        "or an unparseable value counts as outside the band, as it does for exact match.",
         "",
         "## Per field",
         "",

@@ -1,7 +1,7 @@
 # CLOSED_BOOK — Arm B: what a frontier model recalls without the document
 
-EVAL.md §12 sha: dd11f51bf390e1ed5beb57a7d5e15f90b1a76579
-Evaluated: 2026-08-29T09:34:42+03:00
+EVAL.md §12 sha: 109108899544ba9429ecc8e1e0bb44d3275ae7ba
+Evaluated: 2026-08-30T21:50:06+03:00
 
 G4 is **reported, not gated**. `EVAL.md` §8's 5% threshold was written as a
 viability gate on an extraction benchmark that was declined (`reports/G3.md`),
@@ -29,23 +29,26 @@ relative-error bands are the instrument with resolution matched to the process.
 
 | Model | within 1% | within 10% |
 | --- | --- | --- |
-| deepseek | 1.8% (0.9%–2.9%) | 17.0% (12.6%–19.6%) |
-| gemini | 14.8% (9.7%–17.7%) | 43.6% (32.8%–48.7%) |
+| deepseek | 1.5% (0.6%–2.5%) | 13.9% (10.1%–16.5%) |
+| gemini | 3.4% (1.9%–4.5%) | 10.0% (6.0%–12.7%) |
 
 Computed only where |gold| ≥ EUR 1,000,000; relative error
 diverges as gold approaches zero and `profit_loss` sits near zero for several
 issuers in this frame.
 
+The denominator is every eligible cell, not every answered one: an abstention
+or an unparseable value counts as outside the band, as it does for exact match.
+
 ## Per field
 
 | Field | deepseek exact | deepseek ≤10% | gemini exact | gemini ≤10% |
 | --- | --- | --- | --- | --- |
-| revenue | 0.0% | 30.0% | 2.4% | 83.8% |
-| profit_loss | 0.0% | 7.4% | 0.6% | 30.2% |
-| assets | 0.0% | 16.5% | 0.0% | 36.0% |
-| equity | 0.0% | 17.0% | 0.0% | 56.7% |
-| liabilities | 0.0% | 17.8% | 0.0% | 38.1% |
-| cash_and_cash_equivalents | 0.0% | 14.1% | 0.0% | 10.9% |
+| revenue | 0.0% | 24.5% | 2.4% | 21.8% |
+| profit_loss | 0.0% | 6.1% | 0.6% | 6.4% |
+| assets | 0.0% | 13.4% | 0.0% | 8.4% |
+| equity | 0.0% | 13.8% | 0.0% | 12.2% |
+| liabilities | 0.0% | 15.2% | 0.0% | 9.4% |
+| cash_and_cash_equivalents | 0.0% | 11.4% | 0.0% | 2.3% |
 
 ## Answer rate by fiscal year
 

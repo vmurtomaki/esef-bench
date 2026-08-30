@@ -54,7 +54,7 @@ if ((Get-Content "reports/G3.md" -Raw -Encoding UTF8) -match "\*\*(PASS|FAIL)\*\
 }
 
 Write-Host "=== 7. Reports unmodified by this run ===" -ForegroundColor Cyan
-$dirty = & git status --porcelain reports/G1.md reports/COVERAGE.md reports/G5.md reports/G6.md
+$dirty = & git status --porcelain reports/G1.md reports/G2.md reports/COVERAGE.md reports/G5.md reports/G6.md reports/G7.md reports/CLOSED_BOOK.md
 if ($dirty) { Write-Error "generated report modified by this run: $dirty" }
 
 Write-Host "=== 8. Database & Artifact Integrity ===" -ForegroundColor Cyan

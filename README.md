@@ -98,14 +98,22 @@ plus a full replay. Findings, all from `reports/CLOSED_BOOK.md`:
 
 | Model | Exact match | within 10% | Abstention |
 | --- | --- | --- | --- |
-| `gemini-3.7-flash` | 0.5% | **43.6%** | 74.7% |
-| `deepseek-v4-flash` | 0.0% | 17.0% | 18.6% |
+| `gemini-3.7-flash` | 0.5% | 10.0% | 74.7% |
+| `deepseek-v4-flash` | 0.0% | 13.9% | 18.6% |
 
 The pre-registered primary endpoint — exact match within the filing's own `@decimals`
 tolerance, as fine as EUR 0.005 for some cells — reports near zero for both models. The
-pre-registered secondary shows one of them reproducing two-fifths of a European issuer's
-balance sheet from memory to within a tenth. Both instruments were specified in
-`EVAL.md` §12.5 before the first call.
+pre-registered secondary, relative-error concordance, reports about a tenth of cells
+within 10% of gold for each. Both instruments were specified in `EVAL.md` §12.5 before
+the first call.
+
+The ≤10% column is over every eligible cell, not every answered one. An earlier version
+of this table reported 43.6% for Gemini because abstentions were dropped from that
+denominator, which reported the model's accuracy *given that it answered* under a label
+that reads as a recall rate. The correction is recorded in `EVAL.md` §10 (2026-08-30);
+it is arithmetic over the frozen response set and no model call was made for it. The
+model that abstains most is the one the defect flattered most, which is the shape this
+kind of defect always takes.
 
 Two further results. Gemini abstained on all FY2025 filings (100.0%, 107 issuers, 214
 calls, zero variation) and answers earlier ones — a step function at a training

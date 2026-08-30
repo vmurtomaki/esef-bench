@@ -335,7 +335,57 @@ data/responses.sqlite is deleted. No accuracy figure was computed from it.
   working tree at the moment it ran. What survives the 2026-08-27 amendment is that
   reports/G3.md and reports/COVERAGE.md carry the freeze sha and no accuracy figure.
   Last commit at which the check passed: f6b6a6ea4f325b46a92d2f1f7c755f859c7517af.
-  
+
+- [2026-08-30] **Amended after results were visible. Scoring defect, corrected by
+  recomputation over the frozen response set; no model call was made.** This is the
+  first amendment in this file made with a number in hand, so the distinction that
+  makes it admissible is stated first: `data/responses.sqlite` was not re-run, no
+  request was issued, and the frame, the prompt sha and every generation parameter are
+  unchanged. What changed is arithmetic over responses already persisted. G7 re-ran
+  over the same 789 rows and returned PASS with identical clause counts.
+  **12.5 relative-error denominator.** `Cell.relative` overloaded `None` to mean both
+  "gold below the EUR 1,000,000 floor" and "no value was parsed", and the bootstrap
+  predicate dropped both from the denominator. Abstentions and parse errors were
+  therefore excluded from the band rather than counted as misses, so the published
+  rate was accuracy conditional on answering. 12.5 restricts the band by gold
+  magnitude and says nothing about abstention; §2.5 collapses abstention to incorrect.
+  The implementation now matches both. `Cell` carries `gold_eligible` so the two
+  states are separable.
+  Effect on every figure that moved:
+  | Quantity | As published 2026-08-29 | Corrected |
+  | --- | --- | --- |
+  | gemini within 1% | 14.8% | 3.4% |
+  | gemini within 10% | 43.6% | 10.0% |
+  | deepseek within 1% | 1.8% | 1.5% |
+  | deepseek within 10% | 17.0% | 13.9% |
+  Per-field ≤10% figures move by the same mechanism and are in reports/CLOSED_BOOK.md.
+  The shift per model is proportional to that model's abstention rate (gemini 74.7%,
+  deepseek 18.6%), which is the check that the correction is the one described and not
+  a second defect. The ordering of the two models on this endpoint inverts.
+  Exact match, abstention, parse_error and the replay table are unchanged: the defect
+  was confined to the relative predicate.
+  **Base-10 comparison in value_correct.** IEEE 754 subtraction decided exact-match
+  boundary cases by representation error at `decimals >= 1`, and at `decimals=None`
+  called two distinct decimal strings equal when they rounded to the same double.
+  The comparison is now `decimal.Decimal` on the unparsed lexical gold.
+  **No figure in this repository changes as a result**: every gold value in this frame
+  carries `decimals <= 0`, where the two arithmetics already agreed. Recorded as a
+  guard against a case the frame does not contain, not as a correction.
+  `parse_model_value` still returns `float`; it is a validator at the call sites that
+  use it, and returning Decimal would break `apply_scale_sign`.
+  **precommit step 7.** The dirty-tree check enumerated four generated reports and
+  omitted G2.md, G7.md and CLOSED_BOOK.md, so a run that modified Arm B's or the
+  redactor's output passed the provenance guard. All seven generated reports are now
+  listed. G3.md and CORPUS_SCOPE.md stay out: they are hand-written, and a glob over
+  reports/ would block any commit that legitimately edits them.
+  **Known limitation, not fixed.** precommit step 10 matches numeric strings in
+  README.md and METHODS.md against reports/*.md *and DEVLOG.md*. DEVLOG.md is
+  append-only history and still records 43.6% and 17.0% as the figures reported on
+  2026-08-29. A README left uncorrected would therefore have matched against the log
+  and passed. Step 10 cannot detect a figure that was once true, and excluding
+  DEVLOG.md from the corpus would break the README claims that are deliberately
+  sourced to it. The guard is a floor, as Milestone 24 already records.
+
 ## 11. Arm A analysis plan — a single proportion under clustering
 
 Written and frozen 2026-08-27, **before any scaled coverage number existed**. The

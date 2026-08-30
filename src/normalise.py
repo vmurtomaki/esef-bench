@@ -17,6 +17,7 @@ remaining separable as a diagnostic (EVAL.md 2.5).
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from typing import Final
 
 # Space-class characters that survive copy-paste out of an ESEF document.
@@ -63,6 +64,16 @@ def tolerance(decimals: int | None) -> float:
     return 0.5 * 10.0 ** (-decimals)
 
 
+def decimal_tolerance(decimals: int | None) -> Decimal:
+    """`tolerance` in base 10. 0.5 * 10**(-decimals) has no exact binary form for
+    decimals >= 1, so the float rule decides boundary cases by representation
+    error; and at decimals=None it calls two distinct decimal strings equal when
+    they round to the same double."""
+    if decimals is None:
+        return Decimal(0)
+    return Decimal(5) * Decimal(10) ** (-decimals - 1)
+
+
 def values_match(model_value: float, gold_value: float, decimals: int | None) -> bool:
     """|v_model - v_gold| <= 0.5 * 10**(-decimals)."""
     return abs(model_value - gold_value) <= tolerance(decimals)
@@ -95,9 +106,13 @@ def value_correct(
     if model_value is None:
         return False, None
     try:
-        parsed = parse_model_value(model_value)
+        parse_model_value(model_value)  # validates only; the comparison is base 10
     except ValueParseError as exc:
         return False, str(exc)
     if not units_match(model_unit, gold_unit):
         return False, None
-    return values_match(parsed, float(gold_value), decimals), None
+    stripped = model_value.translate({ord(c): None for c in _SPACE_CLASS})
+    return (
+        abs(Decimal(stripped) - Decimal(gold_value)) <= decimal_tolerance(decimals),
+        None,
+    )
